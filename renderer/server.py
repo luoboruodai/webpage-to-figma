@@ -237,10 +237,13 @@ def _debug_port(profile, process):
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise CaptureError('专用 Chrome 无法启动；请关闭手动登录窗口后重试。')
-        if port_file.exists():
-            lines = port_file.read_text().splitlines()
-            if lines:
-                return int(lines[0])
+        try:
+            lines = port_file.read_text(encoding='ascii').splitlines()
+        except (FileNotFoundError, PermissionError):
+            # Chrome can hold an exclusive handle while publishing this file on Windows.
+            lines = []
+        if lines and lines[0].isdigit():
+            return int(lines[0])
         time.sleep(0.05)
     raise CaptureError('专用 Chrome 启动超时；请关闭手动登录窗口后重试。')
 
@@ -1541,16 +1544,27 @@ class RendererHandler(BaseHTTPRequestHandler):
             return self._json(403, {'error': 'Renderer pairing does not match'})
         return self._json(200, {'status': 'ok'})
 
+    def _reject_post(self, status, value):
+        self._json(status, value)
+        # Consume small in-flight bodies so Winsock delivers the response before close.
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if 0 < length <= MAX_REQUEST_BYTES:
+                self.connection.settimeout(1)
+                self.rfile.read(length)
+        except (ValueError, OSError):
+            pass
+
     def do_POST(self):
         if not self._host_allowed() or not self._origin_allowed():
-            return self._json(403, {'error': 'Origin or host is not allowed'})
+            return self._reject_post(403, {'error': 'Origin or host is not allowed'})
         if self.path not in ('/capture', '/capture-html', '/open-browser', '/shutdown'):
-            return self._json(404, {'error': 'Not found'})
+            return self._reject_post(404, {'error': 'Not found'})
         supplied = self.headers.get('X-Web-To-Figma-Token', '')
         if not hmac.compare_digest(supplied, self.server.token):
-            return self._json(403, {'error': '本机渲染器配对令牌无效，请重新运行安装工具。'})
+            return self._reject_post(403, {'error': '本机渲染器配对令牌无效，请重新运行安装工具。'})
         if self.headers.get_content_type() != 'application/json':
-            return self._json(415, {'error': '请求必须使用 application/json。'})
+            return self._reject_post(415, {'error': '请求必须使用 application/json。'})
         try:
             length = int(self.headers.get('Content-Length', ''))
             limit = MAX_LOCAL_BYTES if self.path == '/capture-html' else MAX_REQUEST_BYTES

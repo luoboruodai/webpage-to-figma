@@ -22,7 +22,7 @@ Python 3.10 及以上可直接运行源码安装器。
 ```sh
 python3 renderer/setup.py install --dry-run --no-open
 python3 renderer/setup.py install --no-open
-python3 -m unittest renderer.test_install renderer.test_renderer -v
+python3 -m unittest discover -s renderer -p 'test_*.py'
 ```
 
 Use `py -3` in place of `python3` on Windows. `--source PATH` selects an extracted package. `--support PATH --no-service --no-open` performs an isolated file installation without registering or starting a desktop service. `--port` selects a test service port. The product plugin uses port 47831.
@@ -46,3 +46,10 @@ The service binds to `127.0.0.1:47831`. It pairs each installed Figma UI with a 
 To remove automatic startup, unload and remove `~/Library/LaunchAgents/com.webpagetofigma.renderer.plist` on macOS. On Windows, remove `WebpageToFigma.vbs` from your current-user Startup folder. Retain the install directory to keep your profile, or delete it after saving any needed data. Remove the development plugins from Chrome and Figma separately.
 
 要取消自动启动，macOS 请卸载并移除 `~/Library/LaunchAgents/com.webpagetofigma.renderer.plist`。Windows 请移除当前用户启动文件夹中的 `WebpageToFigma.vbs`。保留安装目录可保留登录资料，需要删除时先保存所需数据。Chrome 和 Figma 中的开发插件可分别移除。
+
+
+## Local HTML / 本地 HTML
+
+The paired Figma panel sends HTML and the selected relative assets to `POST /capture-html`. A temporary Chrome profile lays out the static document using those files. Page scripts and external network assets are disabled. Use the Chrome capture popup when the design depends on live application state.
+
+Figma 面板将源码与选中的相对路径资源发送给已配对的本机接口 `POST /capture-html`。渲染器在临时 Chrome 配置中布局静态文档。页面依赖脚本或联网资源时，可以在浏览器中打开页面，再用扩展采集运行后的状态。

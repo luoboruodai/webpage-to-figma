@@ -17,3 +17,5 @@ dist/
 runtime/
 *.spec
 release-assets/
+
+!examples/field-notes.webfig.zip

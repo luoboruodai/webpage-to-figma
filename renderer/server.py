@@ -21,7 +21,7 @@ import threading
 import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, urlencode
+from urllib.parse import quote, unquote, urlsplit, urlencode
 
 
 def find_chrome():
@@ -72,6 +72,7 @@ class CDPWebSocket:
         self.sock.settimeout(30)
         self.buffer = b''
         self.next_id = 1
+        self.local_bundle = None
         self.events = []
         key = base64.b64encode(os.urandom(16)).decode('ascii')
         request = (
@@ -142,13 +143,21 @@ class CDPWebSocket:
             chunks.append(payload)
             total += size
             if first & 0x80:
-                return json.loads(b''.join(chunks))
+                message = json.loads(b''.join(chunks))
+                if self.local_bundle and message.get('method') == 'Fetch.requestPaused':
+                    self.send_command('Fetch.fulfillRequest', self.local_bundle.response(message['params']))
+                    return {}
+                return message
 
-    def call(self, method, params=None):
-        self.sock.settimeout(30)
+    def send_command(self, method, params):
         call_id = self.next_id
         self.next_id += 1
         self._send_frame(json.dumps({'id': call_id, 'method': method, 'params': params or {}}).encode('utf-8'))
+        return call_id
+
+    def call(self, method, params=None):
+        self.sock.settimeout(30)
+        call_id = self.send_command(method, params)
         while True:
             message = self._message()
             if message.get('id') == call_id:
@@ -228,10 +237,13 @@ def _debug_port(profile, process):
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise CaptureError('专用 Chrome 无法启动；请关闭手动登录窗口后重试。')
-        if port_file.exists():
-            lines = port_file.read_text().splitlines()
-            if lines:
-                return int(lines[0])
+        try:
+            lines = port_file.read_text(encoding='ascii').splitlines()
+        except (FileNotFoundError, PermissionError):
+            # Chrome can hold an exclusive handle while publishing this file on Windows.
+            lines = []
+        if lines and lines[0].isdigit():
+            return int(lines[0])
         time.sleep(0.05)
     raise CaptureError('专用 Chrome 启动超时；请关闭手动登录窗口后重试。')
 
@@ -1260,7 +1272,7 @@ def add_image_border_proof(websocket, document):
             card['verifiedBorderEdges'] = edges
 
 
-def render_url(url, width, height, capture_script, chrome_path=DEFAULT_CHROME, profile_path=None):
+def render_url(url, width, height, capture_script, chrome_path=DEFAULT_CHROME, profile_path=None, local_bundle=None):
     chrome_path = Path(chrome_path)
     if not chrome_path.is_file():
         raise CaptureError('未找到 Google Chrome。请安装 Chrome 后重新运行安装工具。')
@@ -1287,6 +1299,9 @@ def render_url(url, width, height, capture_script, chrome_path=DEFAULT_CHROME, p
             websocket = CDPWebSocket(target['webSocketDebuggerUrl'])
             websocket.call('Page.enable')
             websocket.call('Network.enable')
+            if local_bundle:
+                websocket.local_bundle = local_bundle
+                websocket.call('Fetch.enable', {'patterns': [{'urlPattern': 'http://*'}, {'urlPattern': 'https://*'}]})
             websocket.call('Emulation.setDeviceMetricsOverride', {
                 'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': False
             })
@@ -1366,6 +1381,84 @@ def render_url(url, width, height, capture_script, chrome_path=DEFAULT_CHROME, p
                 process.wait()
 
 
+LOCAL_TYPES = {'.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg',
+               '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
+               '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2',
+               '.ttf': 'font/ttf', '.otf': 'font/otf'}
+MAX_LOCAL_BYTES = 24 * 1024 * 1024
+
+
+def local_path(value):
+    if not isinstance(value, str) or not value or len(value) > 1024 or any(
+            ord(c) < 32 or c == chr(92) for c in value) or any(
+            not part or part.startswith('.') for part in value.split('/')):
+        raise ValueError('Invalid relative asset path')
+    return value
+
+
+def validate_local(data):
+    if not isinstance(data, dict) or set(data) != {'entry', 'html', 'assets', 'width', 'height'}:
+        raise ValueError('Expected an HTML entry, its selected assets and a viewport')
+    entry = local_path(data['entry'])
+    source, assets = data['html'], data['assets']
+    if not entry.lower().endswith(('.html', '.htm')) or not isinstance(source, str) or not source.strip():
+        raise ValueError('请选择 HTML 文件或粘贴 HTML 源码。')
+    if not isinstance(assets, dict):
+        raise ValueError('Invalid asset collection')
+    width, height = validate_size(data['width'], data['height'])
+    files = {entry: ('text/html; charset=utf-8', source.encode('utf-8'))}
+    for name, value in assets.items():
+        local_path(name)
+        mime = LOCAL_TYPES.get(Path(name).suffix.lower())
+        if not mime or not isinstance(value, str):
+            raise ValueError('Unsupported local asset')
+        files[name] = (mime, base64.b64decode(value, validate=True))
+    return entry, files, width, height
+
+
+class LocalBundle:
+    origin = 'https://webpage-to-figma.invalid/'
+    policy = ("sandbox allow-same-origin allow-scripts; default-src 'none'; script-src 'none'; "
+              "style-src 'self' 'unsafe-inline' data:; img-src 'self' data:; font-src 'self' data:; "
+              "connect-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+
+    def __init__(self, entry, files):
+        self.entry = entry
+        self.url = self.origin + quote(entry)
+        self.files = files
+        self.missing = set()
+        self.opened = False
+
+    def response(self, paused):
+        request = paused['request']
+        result = {'requestId': paused['requestId'], 'responseCode': 404}
+        url = request['url']
+        if paused['resourceType'] == 'Document':
+            if self.opened or url != self.url:
+                result['responseCode'] = 204
+                return result
+            self.opened = True
+        if not url.startswith(self.origin) or request['method'] != 'GET':
+            return result
+        name = unquote(urlsplit(url).path[1:])
+        resource = self.files.get(name)
+        if resource is None:
+            if name != 'favicon.ico':
+                self.missing.add(name)
+            return result
+        mime, body = resource
+        result.update(responseCode=200, body=base64.b64encode(body).decode('ascii'), responseHeaders=[
+            {'name': 'Content-Type', 'value': mime}, {'name': 'Content-Security-Policy', 'value': self.policy},
+            {'name': 'X-Content-Type-Options', 'value': 'nosniff'}, {'name': 'Cache-Control', 'value': 'no-store'}])
+        return result
+
+
+def validate_size(width, height):
+    if type(width) is not int or type(height) is not int or not (320 <= width <= 3840 and 240 <= height <= 2160):
+        raise ValueError('Viewport must be integer width 320–3840 and height 240–2160')
+    return width, height
+
+
 def validate_request(data):
     if not isinstance(data, dict) or set(data) != {'url', 'width', 'height'}:
         raise ValueError('Expected {url,width,height}')
@@ -1375,9 +1468,7 @@ def validate_request(data):
     parsed = urlsplit(url)
     if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('Only HTTP(S) URLs without embedded credentials are accepted')
-    if type(width) is not int or type(height) is not int or not (320 <= width <= 3840 and 240 <= height <= 2160):
-        raise ValueError('Viewport must be integer width 320–3840 and height 240–2160')
-    return url, width, height
+    return url, *validate_size(width, height)
 
 
 class RendererServer(ThreadingHTTPServer):
@@ -1420,7 +1511,7 @@ class RendererHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_OPTIONS(self):
-        if not self._host_allowed() or not self._origin_allowed() or self.path not in ('/capture', '/open-browser'):
+        if not self._host_allowed() or not self._origin_allowed() or self.path not in ('/capture', '/capture-html', '/open-browser'):
             return self._json(403, {'error': 'Origin or host is not allowed'})
         if self.headers.get('Access-Control-Request-Method') != 'POST':
             return self._json(400, {'error': 'Only POST is allowed'})
@@ -1453,19 +1544,31 @@ class RendererHandler(BaseHTTPRequestHandler):
             return self._json(403, {'error': 'Renderer pairing does not match'})
         return self._json(200, {'status': 'ok'})
 
+    def _reject_post(self, status, value):
+        self._json(status, value)
+        # Consume small in-flight bodies so Winsock delivers the response before close.
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if 0 < length <= MAX_REQUEST_BYTES:
+                self.connection.settimeout(1)
+                self.rfile.read(length)
+        except (ValueError, OSError):
+            pass
+
     def do_POST(self):
         if not self._host_allowed() or not self._origin_allowed():
-            return self._json(403, {'error': 'Origin or host is not allowed'})
-        if self.path not in ('/capture', '/open-browser', '/shutdown'):
-            return self._json(404, {'error': 'Not found'})
+            return self._reject_post(403, {'error': 'Origin or host is not allowed'})
+        if self.path not in ('/capture', '/capture-html', '/open-browser', '/shutdown'):
+            return self._reject_post(404, {'error': 'Not found'})
         supplied = self.headers.get('X-Web-To-Figma-Token', '')
         if not hmac.compare_digest(supplied, self.server.token):
-            return self._json(403, {'error': '本机渲染器配对令牌无效，请重新运行安装工具。'})
+            return self._reject_post(403, {'error': '本机渲染器配对令牌无效，请重新运行安装工具。'})
         if self.headers.get_content_type() != 'application/json':
-            return self._json(415, {'error': '请求必须使用 application/json。'})
+            return self._reject_post(415, {'error': '请求必须使用 application/json。'})
         try:
             length = int(self.headers.get('Content-Length', ''))
-            if length < 1 or length > MAX_REQUEST_BYTES:
+            limit = MAX_LOCAL_BYTES if self.path == '/capture-html' else MAX_REQUEST_BYTES
+            if length < 1 or length > limit:
                 raise ValueError('Request body is too large or empty')
             data = json.loads(self.rfile.read(length))
             if self.path == '/shutdown':
@@ -1492,13 +1595,24 @@ class RendererHandler(BaseHTTPRequestHandler):
                 except (OSError, subprocess.SubprocessError):
                     return self._json(503, {'error': '未能打开 Google Chrome，请点击 Chrome 工具栏中的 Webpage to Figma 图标。'})
                 return self._json(200, {'opened': True})
-            url, width, height = validate_request(data)
+            if self.path == '/capture-html':
+                entry, files, width, height = validate_local(data)
+            else:
+                url, width, height = validate_request(data)
         except (ValueError, json.JSONDecodeError) as error:
             return self._json(400, {'error': str(error)})
         if not self.server.capture_lock.acquire(blocking=False):
             return self._json(429, {'error': '已有网页正在采集，请稍后重试。'})
         try:
-            document = render_url(url, width, height, self.server.capture_script, self.server.chrome_path, self.server.profile_path)
+            if self.path == '/capture-html':
+                bundle = LocalBundle(entry, files)
+                document = render_url(bundle.url, width, height, self.server.capture_script,
+                                      self.server.chrome_path, local_bundle=bundle)
+                if document.get('title') == urlsplit(bundle.url).hostname:
+                    document['title'] = entry
+                document.setdefault('warnings', []).extend('缺少本地资源：' + name for name in sorted(bundle.missing))
+            else:
+                document = render_url(url, width, height, self.server.capture_script, self.server.chrome_path, self.server.profile_path)
             return self._json(200, document)
         except CaptureError as error:
             return self._json(502, {'error': str(error)})

@@ -75,6 +75,16 @@
       spec.stroke = style.borderTopColor;
       spec.strokeWidth = px(style.borderTopWidth);
     }
+    var sides = ['Top', 'Right', 'Bottom', 'Left'];
+    var widths = sides.map(function (side) { return style['border' + side + 'Style'] === 'none' ? 0 : px(style['border' + side + 'Width']); });
+    var painted = sides.filter(function (side, index) { return widths[index] > 0; });
+    if (painted.length && painted.every(function (side) {
+      return style['border' + side + 'Style'] === 'solid' && style['border' + side + 'Color'] === style['border' + painted[0] + 'Color'];
+    }) && widths.some(function (width) { return width !== widths[0]; })) {
+      spec.stroke = style['border' + painted[0] + 'Color'];
+      spec.strokeWidth = Math.max.apply(Math, widths);
+      spec.strokeWidths = widths;
+    }
     var corners = radii(style, spec.width, spec.height);
     if (corners.some(function (value) { return value > 0; })) {
       spec.radii = corners;
@@ -487,6 +497,202 @@
     }
     return count % 2 === 1;
   }
+  // Gradient geometry and stop interpolation adapted from Open HTML to Figma (MIT). See THIRD-PARTY.md.
+  function gradientParts(value, separator) {
+    var parts = [], token = '', depth = 0;
+    for (var ch of value) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (!depth && (separator === ' ' ? /\s/.test(ch) : ch === separator)) {
+        if (token.trim()) parts.push(token.trim());
+        token = '';
+      } else token += ch;
+    }
+    if (token.trim()) parts.push(token.trim());
+    return parts;
+  }
+  function gradientColor(value) {
+    var match = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(value);
+    if (!match) return null;
+    return { r: Math.min(1, +match[1] / 255), g: Math.min(1, +match[2] / 255),
+      b: Math.min(1, +match[3] / 255), a: match[4] == null ? 1 : Math.min(1, parseFloat(match[4]) / (/%$/.test(match[4]) ? 100 : 1)) };
+  }
+  function gradientLength(value, basis) {
+    if (!/^[+-]?(?:\d*\.)?\d+(?:px|%)?$/.test(value)) return null;
+    return parseFloat(value) * (/%$/.test(value) ? basis / 100 : 1);
+  }
+  function gradientStops(parts, length) {
+    var stops = [];
+    for (var part of parts) {
+      var tokens = gradientParts(part, ' '), color = gradientColor(tokens.shift());
+      if (!color || tokens.length > 2) return null;
+      if (!tokens.length) stops.push({position:null, color:color});
+      for (var token of tokens) {
+        var offset = gradientLength(token, length);
+        if (offset == null) return null;
+        stops.push({position:/%$/.test(token) ? parseFloat(token) / 100 : offset / length, color:color});
+      }
+    }
+    if (stops.length < 2) return null;
+    if (stops[0].position == null) stops[0].position = 0;
+    if (stops[stops.length - 1].position == null) stops[stops.length - 1].position = 1;
+    var maximum = -Infinity;
+    for (var stop of stops) {
+      if (stop.position != null) { stop.position = Math.max(maximum, stop.position); maximum = stop.position; }
+    }
+    for (var i = 1; i < stops.length; i++) {
+      if (stops[i].position != null) continue;
+      var end = i;
+      while (stops[end].position == null) end++;
+      var start = stops[i - 1].position, span = stops[end].position - start;
+      for (var j = i; j < end; j++) stops[j].position = start + span * (j - i + 1) / (end - i + 1);
+    }
+    function sameRgb(a, b) { return a.r === b.r && a.g === b.g && a.b === b.b; }
+    function blend(a, b, t) {
+      var alpha = a.a * (1 - t) + b.a * t;
+      function channel(key) { return alpha ? (a[key] * a.a * (1 - t) + b[key] * b.a * t) / alpha : b[key]; }
+      return {r:channel('r'),g:channel('g'),b:channel('b'),a:alpha};
+    }
+    var premultiplied = [];
+    for (var index = 0; index < stops.length; index++) {
+      var current = stops[index];
+      if (current.color.a) { premultiplied.push(current); continue; }
+      var previous = index > 0 && stops[index - 1].color.a ? stops[index - 1].color : null;
+      var next = index < stops.length - 1 && stops[index + 1].color.a ? stops[index + 1].color : null;
+      if (!previous && !next) premultiplied.push(current);
+      if (previous) premultiplied.push({position:current.position, color:Object.assign({}, previous, {a:0})});
+      if (next && (!previous || !sameRgb(previous, next))) premultiplied.push({position:current.position, color:Object.assign({}, next, {a:0})});
+    }
+    for (var interval = premultiplied.length - 1; interval > 0; interval--) {
+      var a = premultiplied[interval - 1], b = premultiplied[interval];
+      if (b.position <= a.position || sameRgb(a.color, b.color) || Math.abs(a.color.a - b.color.a) <= 0.001) continue;
+      var samples = [];
+      for (var sample = 1; sample < 16; sample++) samples.push({
+        position:a.position + (b.position - a.position) * sample / 16,
+        color:blend(a.color, b.color, sample / 16)});
+      premultiplied.splice.apply(premultiplied, [interval, 0].concat(samples));
+    }
+    function at(position) {
+      if (position < premultiplied[0].position) return premultiplied[0].color;
+      for (var k = 1; k < premultiplied.length; k++) {
+        var a = premultiplied[k - 1], b = premultiplied[k];
+        if (position < b.position) return blend(a.color, b.color, (position - a.position) / (b.position - a.position));
+        if (position === b.position && (k === premultiplied.length - 1 || premultiplied[k + 1].position > position)) return b.color;
+      }
+      return premultiplied[premultiplied.length - 1].color;
+    }
+    return [{position:0,color:at(0)}].concat(premultiplied.filter(function (stop) {
+      return stop.position >= 0 && stop.position <= 1;
+    }), [{position:1,color:at(1)}]);
+  }
+  function nativeGradient(layer, width, height) {
+    var match = /^(linear|radial)-gradient\(([\s\S]*)\)$/.exec(layer);
+    if (!match) return null;
+    var parts = gradientParts(match[2], ','), config = '';
+    if (!gradientColor(gradientParts(parts[0] || '', ' ')[0])) config = parts.shift();
+    var transform, length;
+    if (match[1] === 'linear') {
+      var angle = 180;
+      if (config) {
+        var numeric = /^([+-]?[\d.]+)(deg|rad|turn|grad)$/.exec(config);
+        if (numeric) angle = +numeric[1] * ({deg:1,rad:180 / Math.PI,turn:360,grad:0.9}[numeric[2]]);
+        else if (/^to (?:top|bottom|left|right)(?: (?:top|bottom|left|right))?$/.test(config)) {
+          var top = /top/.test(config), bottom = /bottom/.test(config), left = /left/.test(config), right = /right/.test(config);
+          if ((top && bottom) || (left && right)) return null;
+          if ((top || bottom) && (left || right)) {
+            var diagonal = Math.atan2(height, width) * 180 / Math.PI;
+            angle = top ? (right ? diagonal : 360 - diagonal) : (right ? 180 - diagonal : 180 + diagonal);
+          } else angle = top ? 0 : right ? 90 : left ? 270 : 180;
+        } else return null;
+      }
+      var radians = angle * Math.PI / 180, dx = Math.sin(radians), dy = -Math.cos(radians);
+      length = Math.abs(width * dx) + Math.abs(height * dy);
+      transform = [[width * dx / length, height * dy / length, 0.5 - (width * dx + height * dy) / (2 * length)],
+        [-width * dy / length, height * dx / length, 0.5 - (height * dx - width * dy) / (2 * length)]];
+    } else {
+      var settings = config.split(/\s+at\s+|^at\s+/), shape = settings[0].trim();
+      var location = gradientParts(settings[1] || 'center', ' ');
+      if (location.length > 2) return null;
+      if (/^(top|bottom)$/.test(location[0]) || /^(left|right)$/.test(location[1])) location.reverse();
+      function axis(token, basis) {
+        if (token == null || token === 'center') return basis / 2;
+        if (token === 'left' || token === 'top') return 0;
+        if (token === 'right' || token === 'bottom') return basis;
+        return gradientLength(token, basis);
+      }
+      var cx = axis(location[0], width), cy = axis(location[1], height);
+      if (cx == null || cy == null || cx < 0 || cx > width || cy < 0 || cy > height) return null;
+      var tokens = gradientParts(shape, ' '), circle = tokens.includes('circle');
+      var lengths = tokens.filter(function (token) { return gradientLength(token, width) != null; });
+      if (tokens.some(function (token) { return !/^(circle|ellipse|closest-side|farthest-side|closest-corner|farthest-corner)$/.test(token) && gradientLength(token, width) == null; })) return null;
+      if (lengths.length > 2 || (circle && lengths.length > 1)) return null;
+      var rx, ry;
+      if (lengths.length) {
+        if (circle && /%$/.test(lengths[0])) return null;
+        rx = gradientLength(lengths[0], width);
+        ry = circle ? rx : gradientLength(lengths[1] || lengths[0], height);
+      } else {
+        var keyword = tokens.find(function (token) { return /-(side|corner)$/.test(token); }) || 'farthest-corner';
+        var pick = /^closest/.test(keyword) ? Math.min : Math.max;
+        var sx = pick(cx, width - cx), sy = pick(cy, height - cy);
+        if (/side$/.test(keyword)) { rx = circle ? pick(sx, sy) : sx; ry = circle ? rx : sy; }
+        else if (circle) rx = ry = Math.hypot(sx, sy);
+        else { rx = sx * Math.SQRT2; ry = sy * Math.SQRT2; }
+      }
+      if (!(rx > 0 && ry > 0)) return null;
+      length = rx;
+      transform = [[width / (2 * rx), 0, 0.5 - cx / (2 * rx)], [0, height / (2 * ry), 0.5 - cy / (2 * ry)]];
+    }
+    var stops = gradientStops(parts, length);
+    return stops ? {type:match[1] === 'linear' ? 'GRADIENT_LINEAR' : 'GRADIENT_RADIAL',
+      gradientTransform:transform, gradientStops:stops} : null;
+  }
+  function nativeBackgroundGradients(style, rect, element) {
+    var layers = gradientParts(style.backgroundImage, ','), fills = [];
+    if (!gradientParts(style.backgroundClip, ',').every(function (value) { return value === 'border-box'; }) ||
+        !gradientParts(style.backgroundBlendMode, ',').every(function (value) { return value === 'normal'; })) return null;
+    var reversed = false;
+    for (var current = element; current; current = current.parentElement) {
+      var computed = current === element ? style : getComputedStyle(current);
+      if (computed.rotate && computed.rotate !== 'none' || computed.perspective && computed.perspective !== 'none' ||
+          computed.scale && computed.scale !== 'none') return null;
+      if (computed.transform && computed.transform !== 'none') {
+        var matrix = /^matrix\(([^)]+)\)$/.exec(computed.transform);
+        var values = matrix && matrix[1].split(',').map(Number);
+        if (!values || values.length !== 6 || !values.every(isFinite) || Math.abs(values[1]) > 1e-6 ||
+            Math.abs(values[2]) > 1e-6 || values[0] * values[3] <= 0) return null;
+        if (values[0] < 0) reversed = !reversed;
+      }
+    }
+    var width = px(style.width), height = px(style.height);
+    var left = px(style.borderLeftWidth), right = px(style.borderRightWidth), top = px(style.borderTopWidth), bottom = px(style.borderBottomWidth);
+    if (style.boxSizing !== 'border-box') {
+      width += px(style.paddingLeft) + px(style.paddingRight) + left + right;
+      height += px(style.paddingTop) + px(style.paddingBottom) + top + bottom;
+    }
+    if (!(width > 0 && height > 0)) return null;
+    function option(name, i) { var values = gradientParts(style[name], ','); return values[i % values.length]; }
+    for (var i = 0; i < layers.length; i++) {
+      if (!/^(auto|auto auto|cover|contain|100% 100%)$/.test(option('backgroundSize', i)) ||
+          option('backgroundAttachment', i) !== 'scroll') return null;
+      var origin = option('backgroundOrigin', i);
+      if (origin !== 'padding-box' && origin !== 'border-box') return null;
+      var x = origin === 'padding-box' ? left : 0, y = origin === 'padding-box' ? top : 0;
+      var areaWidth = width - (origin === 'padding-box' ? left + right : 0);
+      var areaHeight = height - (origin === 'padding-box' ? top + bottom : 0);
+      if (!(areaWidth > 0 && areaHeight > 0)) return null;
+      var fill = nativeGradient(layers[i], areaWidth, areaHeight);
+      if (!fill) return null;
+      for (var row of fill.gradientTransform) {
+        row[2] -= row[0] * x / areaWidth + row[1] * y / areaHeight;
+        row[0] *= width / areaWidth;
+        row[1] *= height / areaHeight;
+        if (reversed) { row[2] += row[0] + row[1]; row[0] *= -1; row[1] *= -1; }
+      }
+      fills.push(fill);
+    }
+    return fills;
+  }
   function backgroundImageSpec(style, rect, label, element) {
     var gradient = /^linear-gradient\(\s*90deg\s*,\s*(rgba?\([^)]*\))\s+([\d.]+)%\s*,\s*(rgba?\([^)]*\))\s+([\d.]+)%\s*\)$/i.exec(style.backgroundImage.trim());
     if (gradient) {
@@ -771,8 +977,12 @@
       spec.height = rounded(borderRect.height);
     }
     if (style.backgroundImage && style.backgroundImage !== 'none') {
-      var backgroundImage = backgroundImageSpec(style, rect, spec.name, element);
-      if (backgroundImage) spec.children.push(backgroundImage);
+      var gradients = nativeBackgroundGradients(style, rect, element);
+      if (gradients) spec.backgroundGradients = gradients;
+      else {
+        var backgroundImage = backgroundImageSpec(style, rect, spec.name, element);
+        if (backgroundImage) spec.children.push(backgroundImage);
+      }
       if (spec.radius) spec.clip = true;
     }
     var before = pseudoSpec(element, '::before', rect, style);
@@ -813,6 +1023,19 @@
     width: documentWidth, height: documentHeight, children: [] };
   var pageStyle = getComputedStyle(body);
   if (pageStyle.backgroundColor && pageStyle.backgroundColor !== 'rgba(0, 0, 0, 0)') root.background = pageStyle.backgroundColor;
+  if (pageStyle.backgroundImage && pageStyle.backgroundImage !== 'none') {
+    var bodyRect = rectOf(body);
+    var canvasWidth = Math.abs(bodyRect.width - documentWidth) < 0.01 ||
+      documentWidth === window.innerWidth && Math.abs(bodyRect.width - page.clientWidth) < 0.01;
+    var fullPage = canvasWidth && Math.abs(bodyRect.left + window.scrollX) < 0.01 && Math.abs(bodyRect.top + window.scrollY) < 0.01 &&
+      Math.abs(bodyRect.height - documentHeight) < 0.01;
+    var pageGradients = fullPage ? nativeBackgroundGradients(pageStyle, bodyRect, body) : null;
+    if (pageGradients) {
+      for (var fill of pageGradients) for (var row of fill.gradientTransform) row[0] *= documentWidth / bodyRect.width;
+      root.backgroundGradients = pageGradients;
+    }
+    else warn('CSS page background image omitted: unsupported canvas geometry or gradient');
+  }
   var platform = String((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '').toLowerCase();
   var systemFont = /android/.test(platform) ? 'Roboto' : /win/.test(platform) ? 'Segoe UI' : /mac|iphone|ipad|ipod/.test(platform) ? 'SF Pro' : 'sans-serif';
   for (var current = body.firstChild; current; current = current.nextSibling) captureChild(current, origin, body, root.children);

@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSION = ('manifest.json', 'background.js', 'bridge.js', 'panel.html', 'panel.css',
              'panel.js', 'icon-16.png', 'icon-32.png', 'capture-runtime.html',
-             'capture-runtime.js', 'archive.js', 'capture.js', 'fflate-LICENSE')
+             'capture-runtime.js', 'archive.js', 'capture.js', 'fflate-LICENSE', 'open-htmltofigma-LICENSE')
 TARGETS = ('macOS-arm64', 'macOS-x64', 'Windows-x64')
 
 
@@ -24,6 +24,7 @@ def license_files():
     loader_license = next(dist.locate_file(p) for p in dist.files if p.name == 'COPYING.txt')
     return {'notices/Python-LICENSE.txt': python_license,
             'notices/PyInstaller-COPYING.txt': loader_license,
+            'notices/Open-HTML-to-Figma-LICENSE.txt': ROOT / 'src/vendor/open-htmltofigma-LICENSE',
             'notices/fflate-LICENSE.txt': ROOT / 'src/vendor/fflate-LICENSE',
             'notices/CPython-bundled-notices.rst': ROOT / 'docs/notices/CPython-bundled-notices.rst'}
 
@@ -34,7 +35,8 @@ def package(target, runtime, output):
     executable = 'runtime/webfig-setup' + ('.exe' if windows else '')
     files = {name: ROOT / name for name in (wrapper, 'manifest.json', 'ui.html', 'code.js',
              'src/capture.js', 'renderer/setup.py', 'renderer/install.py', 'renderer/server.py',
-             'renderer/install.command', 'renderer/login.command', 'THIRD-PARTY.md')}
+             'renderer/install.command', 'renderer/login.command', 'THIRD-PARTY.md',
+             'examples/field-notes/index.html', 'examples/field-notes/theme.css')}
     files.update({'browser-extension/' + f: ROOT / 'browser-extension' / f for f in EXTENSION})
     files.update({'INSTALL.md': ROOT / 'docs/INSTALL.md', 'INSTALL.zh-CN.md': ROOT / 'docs/INSTALL.zh-CN.md',
                   executable: runtime})

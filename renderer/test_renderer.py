@@ -27,6 +27,8 @@ FIXTURE = '''<!doctype html><html><head><meta charset="utf-8"><title>Local rende
 @font-face{font-family:"FixtureAlias";src:url('/font.ttf') format('truetype')}
 body{margin:0;font:16px Arial}#scroll{width:150px;height:35px;overflow-y:auto}
 #below{margin-top:900px}#background{width:50px;height:50px;background-image:url(http://127.0.0.1:__IMAGE_PORT__/cors.png);background-size:cover}
+#native-radial{position:absolute;left:20px;top:1500px;width:200px;height:100px;background:radial-gradient(circle 50px at 25% 40%,white,transparent)}
+#native-layered{position:absolute;left:20px;top:1620px;width:200px;height:100px;background:linear-gradient(45deg,rgba(255,0,0,.5),rgba(0,0,255,.5)),radial-gradient(circle,white,black)}
 #gradient{width:56px;height:36px;background-image:linear-gradient(90deg,rgb(255,255,255) 0%,rgba(0,0,0,0) 100%)}
 #badge{width:34px;height:20px;display:flex;justify-content:center;align-items:center;background:rgba(23,131,255,.1);border-radius:4px}
 #badge::before{content:'New';font:12px/18px Arial;color:rgb(23,131,255)}
@@ -89,7 +91,7 @@ Epsilon</div>
 <div id="embedded" style="width:12px;height:12px;background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==)"></div>
 <svg id="animated" width="18" height="18" viewBox="0 0 24 24"><path id="plus" d="M-3 0h6M0-3v6" style="fill:none;stroke:black;transform:translate(11.5px,11.5px)"/><g style="display:none"><path id="hidden" d="M0 0h20"/></g></svg>
 <div id="logo" style="width:32px;height:32px;background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==);background-size:28px auto;background-position:50% 50%;background-repeat:no-repeat"></div>
-<div id="gradient"></div>
+<div id="gradient"></div><div id="native-radial"></div><div id="native-layered"></div>
 <div id="spa">Loading</div></div>
 <script>setTimeout(()=>document.getElementById('spa').textContent='SPA mounted after load',800);
 let fitRect=document.getElementById('fit').getBoundingClientRect(),overlay=document.getElementById('fit-overlay');
@@ -109,6 +111,14 @@ class FixtureHandler(BaseHTTPRequestHandler):
             body = FONT.read_bytes()
             self.send_response(200)
             self.send_header('Content-Type', 'font/ttf')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == '/page-gradient':
+            body = b'<!doctype html><style>body{margin:0;height:1200px;background:linear-gradient(to bottom,red,blue)}p{margin:0}</style><p>Editable gradient page</p><footer style="position:absolute;top:700px;left:30px;width:200px;height:50px;border-top:1px solid rgb(24,48,32)">Footer</footer><aside style="position:absolute;top:800px;left:30px;width:200px;height:50px;border-right:2px solid rgb(24,48,32)">Aside</aside>'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -341,6 +351,32 @@ class RendererTest(unittest.TestCase):
                              ('localhost', self.renderer.server_port, '/browser-capture'))
             self.assertEqual(parse_qs(landing.query), {'url': [url]})
 
+    def test_full_page_native_gradient_keeps_document_geometry(self):
+        payload = json.dumps({'url': 'http://127.0.0.1:' + str(self.site.server_port) + '/page-gradient',
+                              'width': 800, 'height': 600})
+        status, _, body = self.request('POST', '/capture', payload, {
+            'Origin': 'null', 'Content-Type': 'application/json', 'X-Web-To-Figma-Token': self.token})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body['root']['height'], 1200)
+        fill = body['root']['backgroundGradients'][0]
+        self.assertEqual(fill['type'], 'GRADIENT_LINEAR')
+        for actual, expected in zip(fill['gradientTransform'][0], [0, 1, 0]):
+            self.assertAlmostEqual(actual, expected)
+        self.assertEqual(body['warnings'], [])
+        nodes = list(walk(body['root']))
+        footer = next(node for node in nodes if node['name'] == 'footer')
+        aside = next(node for node in nodes if node['name'] == 'aside')
+        self.assertEqual(footer['strokeWidths'], [1, 0, 0, 0])
+        self.assertEqual(aside['strokeWidths'], [0, 2, 0, 0])
+        self.assertEqual(footer['stroke'], 'rgb(24, 48, 32)')
+        self.assertEqual(aside['stroke'], 'rgb(24, 48, 32)')
+        self.assertTrue(any('Editable gradient page' in node.get('characters', '') for node in walk(body['root'])))
+        width, height, pixels = _png_rgb(body['viewportReference'].split(',', 1)[1])
+        self.assertEqual((width, height), (800, 600))
+        start = (300 * width + 400) * 3
+        for actual, expected in zip(pixels[start:start + 3], [191, 0, 64]):
+            self.assertLessEqual(abs(actual - expected), 1)
+
     def test_real_chrome_capture(self):
         payload = json.dumps({'url': 'http://127.0.0.1:' + str(self.site.server_port) + '/',
                               'width': 800, 'height': 600})
@@ -364,13 +400,23 @@ class RendererTest(unittest.TestCase):
         self.assertTrue(any(node['kind'] == 'image' and node['name'] == 'div#embedded background image' for node in nodes))
         logo = next(node for node in nodes if node['name'] == 'div#logo background image')
         self.assertEqual((logo['x'], logo['y'], logo['width'], logo['height']), (2, 2, 28, 28))
-        gradient = next(node for node in nodes if node['name'] == 'div#gradient gradient')
-        self.assertEqual(gradient['kind'], 'svg')
-        self.assertIn('<linearGradient', gradient['svg'])
-        self.assertEqual(gradient['svg'].count('stop-color="rgb(255,255,255)"'), 2)
-        flipped_gradient = next(node for node in nodes if node['name'] == 'div#flipped gradient')
-        self.assertIn('x1="100%" y1="0%" x2="0%"', flipped_gradient['svg'])
-        self.assertEqual(flipped_gradient['svg'].count('stop-color="rgb(255,255,255)"'), 2)
+        gradient = next(node for node in nodes if node['name'] == 'div#gradient')['backgroundGradients'][0]
+        self.assertEqual(gradient['type'], 'GRADIENT_LINEAR')
+        for actual, expected in zip(gradient['gradientTransform'][0], [1, 0, 0]):
+            self.assertAlmostEqual(actual, expected)
+        self.assertTrue(all(stop['color']['r'] == stop['color']['g'] == stop['color']['b'] == 1
+                            for stop in gradient['gradientStops']))
+        self.assertEqual(gradient['gradientStops'][-1]['color']['a'], 0)
+        flipped_gradient = next(node for node in nodes if node['name'] == 'div#flipped')['backgroundGradients'][0]
+        self.assertAlmostEqual(flipped_gradient['gradientTransform'][0][0], -1)
+        self.assertAlmostEqual(flipped_gradient['gradientTransform'][0][2], 1)
+        radial = next(node for node in nodes if node['name'] == 'div#native-radial')['backgroundGradients'][0]
+        self.assertEqual(radial['type'], 'GRADIENT_RADIAL')
+        for row, expected in zip(radial['gradientTransform'], [[2, 0, 0], [0, 1, .1]]):
+            for actual, value in zip(row, expected):
+                self.assertAlmostEqual(actual, value)
+        layered = next(node for node in nodes if node['name'] == 'div#native-layered')['backgroundGradients']
+        self.assertEqual([paint['type'] for paint in layered], ['GRADIENT_LINEAR','GRADIENT_RADIAL'])
         flipped_chevron = next(node for node in nodes if node['name'] == 'svg#flipped-chevron')
         self.assertIn('matrix(-1 0 0 -1 20 20)', flipped_chevron['svg'])
         half_svg = next(node for node in nodes if node['name'] == 'svg#half-svg')
@@ -435,7 +481,6 @@ class RendererTest(unittest.TestCase):
         self.assertEqual(composited['background'], 'rgba(23, 131, 255, 0.1)')
         self.assertFalse(any(key.startswith('backgroundProbe') for node in nodes for key in node))
         self.assertEqual(body['warnings'], [
-            'CSS background image omitted on div#ink-gradient: multiple layers or gradient',
             'Browser image sampling was unavailable for 1 image(s); original assets were retained.'])
         self.assertTrue(self.profile.is_dir())
         badge = next(node for node in nodes if node['name'] == 'div#badge')

@@ -15,6 +15,7 @@ archive_script = (src / "vendor/fflate-0.8.2.js").read_text(encoding='utf-8') + 
 (extension / "archive.js").write_bytes(archive_script.encode("utf-8"))
 (extension / "capture.js").write_bytes((src / "capture.js").read_bytes())
 (extension / "fflate-LICENSE").write_bytes((src / "vendor/fflate-LICENSE").read_bytes())
+(extension / "open-htmltofigma-LICENSE").write_bytes((src / "vendor/open-htmltofigma-LICENSE").read_bytes())
 panel_script = "\n".join([archive_script, (src / "media-corners.js").read_text(encoding='utf-8'), (src / "panel.js").read_text(encoding='utf-8')])
 panel = (src / "panel.html").read_text(encoding='utf-8').replace("__PANEL_JS__", panel_script)
 (project / "ui.html").write_bytes(panel.encode("utf-8"))
@@ -29,11 +30,11 @@ guide = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="v
 if "--plugins-only" in sys.argv[1:]:
     print("Built the Figma plugin and Chrome extension.")
     sys.exit(0)
-members = ["Install-macOS.command", "Install-Windows.cmd", "manifest.json", "code.js", "网页采集.html", "使用说明.md", "src/capture.js"]
+members = ["examples/field-notes/index.html", "examples/field-notes/theme.css", "Install-macOS.command", "Install-Windows.cmd", "manifest.json", "code.js", "网页采集.html", "使用说明.md", "src/capture.js"]
 members.extend("renderer/" + name for name in ("install.command", "install.py", "setup.py", "server.py", "login.command"))
 members.extend("browser-extension/" + name for name in
                ("manifest.json", "background.js", "bridge.js", "panel.html", "panel.css", "panel.js",
-                "icon-16.png", "icon-32.png", "capture-runtime.html", "capture-runtime.js", "archive.js", "capture.js", "fflate-LICENSE"))
+                "icon-16.png", "icon-32.png", "capture-runtime.html", "capture-runtime.js", "archive.js", "capture.js", "fflate-LICENSE","open-htmltofigma-LICENSE"))
 archive = project / "Webpage-to-Figma.zip"
 temporary = archive.with_suffix(".zip.tmp")
 with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as out:

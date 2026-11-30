@@ -5,7 +5,7 @@ let busy = false;
 
 function setBusy(value) {
   busy = value;
-  document.querySelectorAll('button, input').forEach(control => { control.disabled = value; });
+  document.querySelectorAll('button, input, textarea, select').forEach(control => { control.disabled = value; });
   el('actionText').textContent = value ? '正在导入…' : '导入设计稿';
   el('urlForm').setAttribute('aria-busy', String(value));
 }
@@ -114,15 +114,15 @@ async function importDoc(doc, fitContent, screenshot) {
   feedback('正在生成可编辑图层…');
   send({type:'import', doc, fitContent});
 }
-async function capture(url, width, height) {
+async function capture(endpoint, payload) {
   if (!/^[a-f\d]{64}$/i.test(rendererToken)) throw Error('请运行安装包中对应系统的 Install 脚本，然后在 Figma 打开已配对的插件。');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 150000);
   try {
-    const response = await fetch(renderer + '/capture', {
+    const response = await fetch(renderer + endpoint, {
       method:'POST', credentials:'omit', cache:'no-store', signal:controller.signal,
       headers:{'Content-Type':'application/json','X-Web-To-Figma-Token':rendererToken},
-      body:JSON.stringify({url, width, height})
+      body:JSON.stringify(payload)
     });
     const doc = await response.json();
     if (response.status === 401 || response.status === 403) throw Error('插件与本机渲染器配对失败。请重新运行对应系统的 Install 脚本，再打开安装后的插件。');
@@ -134,27 +134,105 @@ async function capture(url, width, height) {
     throw error;
   } finally { clearTimeout(timeout); }
 }
+let localMode = false;
+let selectedFiles = new Map();
+function setSource(local) {
+  localMode = local;
+  el('urlMode').setAttribute('aria-pressed', String(!local));
+  el('htmlMode').setAttribute('aria-pressed', String(local));
+  el('htmlPane').hidden = !local;
+  el('urlPane').hidden = local;
+  feedback();
+}
+el('urlMode').onclick = () => setSource(false);
+el('htmlMode').onclick = () => setSource(true);
+el('pickHtml').onclick = () => el('htmlFiles').click();
+el('pickFolder').onclick = () => el('htmlFolder').click();
+const resourceFile = /\.(?:css|png|jpe?g|gif|webp|avif|svg|woff2?|ttf|otf)$/i;
+function selectHtmlFiles(files) {
+  const next = new Map();
+  for (const file of files) {
+    const path = file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+    if (path.split('/').some(part => part.startsWith('.') || part === 'node_modules')) continue;
+    if (/\.html?$/i.test(path) || resourceFile.test(path)) next.set(path, file);
+  }
+  const entries = [...next.keys()].filter(path => /\.html?$/i.test(path)).sort();
+  if (files.length && !entries.length) {
+    feedback('所选文件中没有 HTML 页面。', 'error');
+    return;
+  }
+  selectedFiles = next;
+  el('entrySelect').replaceChildren(...entries.map(path => new Option(path, path)));
+  const index = entries.find(path => /^index\.html?$/i.test(path));
+  if (index) el('entrySelect').value = index;
+  el('pasteArea').hidden = !!entries.length;
+  el('entryArea').hidden = el('clearHtml').hidden = !entries.length;
+  feedback();
+}
+for (const id of ['htmlFiles','htmlFolder']) el(id).onchange = event => {
+  if (event.target.files.length) selectHtmlFiles([...event.target.files]);
+  event.target.value = '';
+};
+el('clearHtml').onclick = () => { selectHtmlFiles([]); el('htmlInput').focus(); };
+function assetBase64(file) {
+  return new Promise((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(Error('无法读取资源：' + file.name));
+    reader.readAsDataURL(file);
+  });
+}
+async function localInput() {
+  const entry = selectedFiles.size ? el('entrySelect').value : 'pasted.html';
+  const file = selectedFiles.get(entry);
+  const assets = Object.create(null);
+  let bytes = file ? file.size : new Blob([el('htmlInput').value]).size;
+  for (const [path, asset] of selectedFiles) if (resourceFile.test(path)) bytes += asset.size;
+  if (bytes > 16 * 1024 * 1024) throw Error('HTML 和所选样式、字体、图片合计最多 16 MiB。');
+  let html = (file ? await file.text() : el('htmlInput').value).trim();
+  // Code-fence recognition adapted from Open HTML to Figma (MIT).
+  if (!file) html = html.replace(/^```(?:html)?[^\S\n]*\r?\n([\s\S]*?)\r?\n?```$/i,'$1').trim();
+  if (!/^</.test(html)) throw Error('请提供 HTML 标记。React / JSX 组件需先导出为 HTML。');
+  for (const [path, asset] of selectedFiles) if (resourceFile.test(path)) assets[path] = await assetBase64(asset);
+  return {entry, html, assets};
+}
+el('viewportSizes').onchange = () => {
+  el('customFields').hidden = document.querySelector('input[name=size]:checked').value !== 'custom';
+};
 el('urlForm').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
   let url;
-  try { url = normalizeUrl(el('url').value); }
-  catch (error) {
-    el('url').setAttribute('aria-invalid','true');
-    el('urlField').classList.add('invalid');
-    el('url').setAttribute('aria-describedby','status');
-    feedback(error.message,'error');
-    el('url').focus();
-    return;
+  if (!localMode) {
+    try { url = normalizeUrl(el('url').value); }
+    catch (error) {
+      el('url').setAttribute('aria-invalid','true');
+      el('urlField').classList.add('invalid');
+      el('url').setAttribute('aria-describedby','status');
+      feedback(error.message,'error');
+      el('url').focus();
+      return;
+    }
   }
   const size = document.querySelector('input[name=size]:checked').value;
   const fitContent = size === 'content';
-  const [width, height] = fitContent
-    ? [Math.max(320, Math.min(3840, screen.availWidth || 1440)), Math.max(240, Math.min(2160, screen.availHeight || 900))]
-    : size.split('x').map(Number);
+  let dimensions = size.split('x').map(Number);
+  if (fitContent) dimensions = [Math.max(320, Math.min(3840, screen.availWidth || 1440)), Math.max(240, Math.min(2160, screen.availHeight || 900))];
+  if (size === 'custom') {
+    const inputs = [el('customWidth'),el('customHeight')];
+    if (inputs.some(input => !input.value || !input.reportValidity())) {
+      feedback('请输入整数尺寸：宽 320–3840，高 240–2160 px。','error');
+      return;
+    }
+    dimensions = inputs.map(input => input.valueAsNumber);
+  }
+  const [width,height] = dimensions;
   setBusy(true);
-  feedback('正在本机 Chrome 中渲染 ' + new URL(url).hostname + '…');
-  try { await importDoc(await capture(url, width, height), fitContent); } catch (error) { fail(error); }
+  try {
+    const payload = localMode ? await localInput() : {url};
+    feedback(localMode ? '正在渲染本地 HTML…' : '正在本机 Chrome 中渲染 ' + new URL(url).hostname + '…');
+    await importDoc(await capture(localMode ? '/capture-html' : '/capture', {...payload,width,height}), fitContent);
+  } catch (error) { fail(error); }
 };
 function resetUrlFeedback() {
   el('url').removeAttribute('aria-invalid');

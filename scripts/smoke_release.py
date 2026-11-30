@@ -1,5 +1,6 @@
 """Exercise the shipped entry point and make a real Chrome import from a native ZIP."""
 import argparse
+import base64
 from contextlib import closing
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,7 +32,7 @@ class Page(BaseHTTPRequestHandler):
 def request(port, path, token, payload=None):
     with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=120)) as client:
         headers = {'X-Web-To-Figma-Token': token, 'Content-Type': 'application/json'}
-        if path == '/capture':
+        if path in ('/capture', '/capture-html'):
             headers['Origin'] = 'null'
         client.request('POST' if payload is not None else 'GET', path,
                        json.dumps(payload) if payload is not None else None, headers)
@@ -123,6 +124,17 @@ def smoke(archive, register):
                     site.shutdown()
             assert capture['viewport'] == {'width': 800, 'height': 600}
             assert 'Editable release text' in list(texts(capture['root']))
+            example = package / 'examples/field-notes'
+            html_doc = request(port, '/capture-html', token, {
+                'entry':'index.html', 'width':720, 'height':480,
+                'html':(example / 'index.html').read_text(encoding='utf-8'),
+                'assets':{'theme.css':base64.b64encode((example / 'theme.css').read_bytes()).decode('ascii')}})
+            assert html_doc['title'] == 'Field Notes · The high pass'
+            assert 'The high pass' in list(texts(html_doc['root']))
+            def has_gradient(node):
+                return bool(node.get('backgroundGradients')) or any(has_gradient(c) for c in node.get('children', []))
+            assert has_gradient(html_doc['root'])
+            print('PASS: shipped HTML folder, native gradient capture and editable sample text')
             print('PASS: extracted installer, in-place upgrade, retained pairing and profile, live renderer, editable text')
         finally:
             if register and sys.platform == 'darwin':

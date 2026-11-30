@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Webpage to Figma · 网页采集",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Capture a webpage as editable Figma layers. 采集当前网页的图层、样式与截图，在 Figma 中继续编辑。",
   "minimum_chrome_version": "116",
   "permissions": [

@@ -298,6 +298,21 @@ button:disabled:active {
     display: none;
   }
 }
+.source-switch { display:flex; gap:4px; margin-bottom:14px; padding:3px; border-radius:8px; background:var(--surface); }
+.source-switch button { flex:1; padding:6px 8px; border:1px solid transparent; border-radius:6px; color:var(--soft); }
+.source-switch button[aria-pressed=true] { background:var(--paper); color:var(--ink); border-color:var(--line); font-weight:600; }
+.local-actions { display:flex; gap:8px; align-items:center; margin-top:7px; }
+.local-actions button { color:var(--accent); padding:4px 0; font-size:12px; }
+.local-actions button + button { margin-left:6px; }
+#htmlInput,#entrySelect,.custom-fields input { font:inherit; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:7px; padding:8px; }
+#htmlInput,#entrySelect { width:100%; }
+#htmlInput { display:block; min-height:76px; resize:vertical; font:12px/1.45 ui-monospace,monospace; }
+#htmlPane small { display:block; margin:7px 0; }
+.sizes .content-size { grid-column:span 2; }
+.compact-size .size { min-height:34px; grid-template-columns:auto; }
+.custom-fields { display:flex; align-items:center; gap:8px; margin-top:8px; }
+.custom-fields label { display:flex; align-items:center; gap:6px; flex:1; }
+.custom-fields input { width:100%; min-width:0; }
 </style></head>
 <body>
 <svg class="symbols" aria-hidden="true"><defs>
@@ -312,14 +327,25 @@ button:disabled:active {
 <main>
 <header><svg class="mark" aria-hidden="true" viewBox="0 0 42 42"><path class="layer" d="m7 25 14-6 15 6-15 8z"/><path class="layer" d="m7 30 14 7 15-7" fill="none"/><rect x="5" y="4" width="28" height="20" rx="3" fill="var(--paper)"/><path d="M5 10.5h28m-23-3h.3m3 0h.3"/></svg><h1>网页转设计稿</h1></header>
 <form id="urlForm" novalidate>
-<label class="label" for="url">网页链接</label>
+<div class="source-switch" role="group" aria-label="导入来源"><button type="button" id="urlMode" aria-pressed="true">网页链接</button><button type="button" id="htmlMode" aria-pressed="false">本地 HTML</button></div>
+<div id="urlPane"><label class="label" for="url">网页链接</label>
 <div class="url-field" id="urlField"><svg aria-hidden="true"><use href="#link"/></svg><input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://example.com" autofocus></div>
-<fieldset><legend>画板尺寸</legend><div class="sizes">
+</div>
+<section id="htmlPane" hidden>
+<div id="pasteArea"><label class="label" for="htmlInput">HTML 源码</label><textarea id="htmlInput" spellcheck="false" placeholder="粘贴 HTML 或选择文件"></textarea></div>
+<div id="entryArea" hidden><label class="label" for="entrySelect">入口文件</label><select id="entrySelect"></select></div>
+<div class="local-actions"><button id="pickHtml" type="button">选择文件</button><button id="pickFolder" type="button">选择文件夹</button><button id="clearHtml" hidden type="button">改用粘贴</button></div>
+<input id="htmlFiles" type="file" accept=".html,.htm,.css,.png,.jpg,.jpeg,.svg,.gif,.webp,.avif,.woff,.woff2,.ttf,.otf" multiple hidden>
+<input id="htmlFolder" type="file" webkitdirectory multiple hidden>
+<small>含本地图片或样式时请选择文件夹。按静态 HTML 导入。</small>
+</section>
+<fieldset id="viewportSizes"><legend>画板尺寸</legend><div class="sizes">
 <label><input type="radio" name="size" value="1440x900" checked><span class="size"><svg aria-hidden="true"><use href="#desktop"/></svg><b>桌面</b><small>1440 × 900</small></span></label>
 <label><input type="radio" name="size" value="768x1024"><span class="size"><svg aria-hidden="true"><use href="#tablet"/></svg><b>平板</b><small>768 × 1024</small></span></label>
 <label><input type="radio" name="size" value="390x844"><span class="size"><svg aria-hidden="true"><use href="#mobile"/></svg><b>手机</b><small>390 × 844</small></span></label>
 <label class="content-size"><input type="radio" name="size" value="content"><span class="size"><svg aria-hidden="true"><use href="#fit"/></svg><b>根据所导入的网页大小自适应</b></span></label>
-</div></fieldset>
+<label class="compact-size"><input type="radio" name="size" value="custom"><span class="size"><b>自定义</b></span></label>
+</div><div class="custom-fields" id="customFields" hidden><label>宽<input id="customWidth" type="number" min="320" max="3840" value="1440"></label><label>高<input id="customHeight" type="number" min="240" max="2160" value="900"></label><small>px</small></div></fieldset>
 <button id="submit" class="primary" type="submit"><svg aria-hidden="true"><use href="#import"/></svg><span id="actionText">导入设计稿</span></button>
 </form>
 <div id="feedback" class="feedback" hidden><p role="status" aria-live="polite" id="status"></p><details id="details" hidden><summary id="detailsTitle"></summary><pre id="detailsBody"></pre></details></div>

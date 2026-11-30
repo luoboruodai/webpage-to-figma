@@ -21,7 +21,7 @@ LABEL = 'com.webpagetofigma.renderer'
 MARKER = '__WEB_TO_FIGMA_RENDERER_TOKEN__'
 EXTENSION_FILES = ('manifest.json', 'background.js', 'bridge.js', 'panel.html', 'panel.css', 'panel.js',
                    'icon-16.png', 'icon-32.png', 'capture-runtime.html', 'capture-runtime.js',
-                   'capture.js', 'archive.js', 'fflate-LICENSE')
+                   'capture.js', 'archive.js', 'fflate-LICENSE', 'open-htmltofigma-LICENSE')
 
 
 def valid_token(token):

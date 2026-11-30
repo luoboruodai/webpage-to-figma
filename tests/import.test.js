@@ -18,6 +18,9 @@ function mockFigma() {
         if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
         this.children.forEach(child => { child.removed = true; });
       } };
+    if (type === 'FRAME' || type === 'RECTANGLE') {
+      for (const side of ['Top','Right','Bottom','Left']) item['stroke' + side + 'Weight'] = 0;
+    }
     if (type === 'FRAME') {
       item.effects = [];
       item.strokes = [];
@@ -637,5 +640,72 @@ test('keeps one CJK text node and accepts character spacing only after a better 
       assert.deepEqual(final.rangeSpacing.map(v => v.value.value), [-1/16, 0, 1/16, 0]);
       assert.equal(final.x, 10);
     } else assert.equal(final.rangeSpacing.length, 0);
+  }
+});
+
+test('imports native gradient fills on editable frames while retaining the solid backdrop and children', async () => {
+  const figma = mockFigma(), doc = document();
+  const gradient = {type:'GRADIENT_LINEAR',gradientTransform:[[1,0,0],[0,1,0]],
+    gradientStops:[{position:0,color:{r:1,g:0,b:0,a:.5}},{position:1,color:{r:0,g:0,b:1,a:.5}}]};
+  const radial = Object.assign({}, gradient, {type:'GRADIENT_RADIAL'});
+  Object.assign(doc.root.children[0], {background:'rgb(255, 255, 255)',backgroundGradients:[gradient, radial]});
+  const {root} = await importer(figma)(doc, async () => ({family:'Inter',style:'Regular'}));
+  const frame = root.children[0].children[0];
+  assert.deepEqual(Array.from(frame.fills, fill => fill.type), ['SOLID','GRADIENT_RADIAL','GRADIENT_LINEAR']);
+  assert.deepEqual(frame.fills[2].gradientStops, gradient.gradientStops);
+  assert.equal(frame.children[0].type, 'TEXT');
+  assert.equal(frame.children[0].characters, 'Hello');
+  assert.equal(frame.width, 300);
+  assert.equal(frame.height, 200);
+});
+
+test('rejects malformed gradient stops and removes the partial imported root', async () => {
+  const figma = mockFigma(), doc = document();
+  doc.root.children[0].backgroundGradients = [{type:'GRADIENT_LINEAR',gradientTransform:[[1,0,0],[0,1,0]],
+    gradientStops:[{position:0,color:{r:1,g:0,b:0,a:1}},{position:1.5,color:{r:0,g:0,b:1,a:1}}]}];
+  await assert.rejects(importer(figma)(doc, async () => ({family:'Inter',style:'Regular'})), /Invalid gradient stop/);
+  assert.equal(figma.currentPage.children.length, 0);
+});
+
+
+test('keeps a full-page gradient on the scrolling content at its captured document size', async () => {
+  const figma = mockFigma(), doc = document();
+  doc.root.backgroundGradients = [{type:'GRADIENT_LINEAR',gradientTransform:[[0,1,0],[-1,0,1]],
+    gradientStops:[{position:0,color:{r:1,g:0,b:0,a:1}},{position:1,color:{r:0,g:0,b:1,a:1}}]}];
+  doc.viewport.scroll = {x:0,y:100};
+  const {root} = await importer(figma)(doc, async () => ({family:'Inter',style:'Regular'}));
+  assert.equal(root.height, 600);
+  assert.equal(root.children[0].height, 900);
+  assert.equal(root.children[0].y, -100);
+  assert.equal(root.children[0].fills.at(-1).type, 'GRADIENT_LINEAR');
+});
+
+
+test('retains a top-only border alongside gradient fills and spread shadows', async () => {
+  const figma = mockFigma(), doc = document();
+  const card = doc.root.children[0];
+  delete card.scroll;
+  Object.assign(card, {clip:false,stroke:'rgb(24, 48, 32)',strokeWidth:1,strokeWidths:[1,0,0,0],
+    background:'rgb(255, 255, 255)',shadows:[{x:0,y:3,blur:8,spread:2,color:'rgb(0, 0, 0)'}],
+    backgroundGradients:[{type:'GRADIENT_LINEAR',gradientTransform:[[1,0,0],[0,1,0]],
+      gradientStops:[{position:0,color:{r:1,g:0,b:0,a:1}},{position:1,color:{r:0,g:0,b:1,a:1}}]}]});
+  const {root} = await importer(figma)(doc, async () => ({family:'Inter',style:'Regular'}));
+  const frame = root.children[0].children[0];
+  const background = frame.children.find(child => child.name === '背景与阴影');
+  assert.ok(background);
+  assert.deepEqual(['Top','Right','Bottom','Left'].map(side => background['stroke' + side + 'Weight']), [1,0,0,0]);
+  assert.equal(background.fills.at(-1).type, 'GRADIENT_LINEAR');
+  assert.equal(frame.children.find(child => child.type === 'TEXT').characters, 'Hello');
+});
+
+test('retains right-only and unequal same-color native stroke widths without changing legacy uniform strokes', async () => {
+  for (const widths of [[0,2,0,0],[1,2,3,4],null]) {
+    const figma = mockFigma(), doc = document();
+    Object.assign(doc.root.children[0], {stroke:'rgb(20, 40, 60)',strokeWidth:2});
+    if (widths) doc.root.children[0].strokeWidths = widths;
+    const {root} = await importer(figma)(doc, async () => ({family:'Inter',style:'Regular'}));
+    const frame = root.children[0].children[0];
+    if (widths) assert.deepEqual(['Top','Right','Bottom','Left'].map(side => frame['stroke' + side + 'Weight']), widths);
+    else assert.equal(frame.strokeWeight, 2);
   }
 });

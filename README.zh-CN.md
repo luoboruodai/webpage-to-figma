@@ -1,50 +1,44 @@
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-![Webpage to Figma，将网页转换为可编辑的文字、图片和画框](docs/media/webpage-to-figma.png)
-
 # Webpage to Figma · 网页转设计稿
 
-把网页带进 Figma，直接改文字、换图片、调整画框。粘贴链接可以按指定尺寸重新渲染；想保留登录后的界面、展开的菜单或滚动位置，可以直接采集当前 Chrome 标签页。
+把 Chrome 里打开的页面、网页链接或本地 HTML 导入 Figma。导入后可以直接改标题、移动画框，也可以在填充面板里调整 CSS 渐变的色标。
 
-**[下载 v1.2.0](https://github.com/luoboruodai/webpage-to-figma/releases/tag/v1.2.0)** · [安装指南](docs/INSTALL.zh-CN.md) · [版本说明](docs/releases/v1.2.0.md)
+**[下载 Mac 或 Windows 安装包](https://github.com/luoboruodai/webpage-to-figma/releases/tag/v1.3.0)** · [下载示例采集包](https://raw.githubusercontent.com/luoboruodai/webpage-to-figma/v1.3.0/examples/field-notes.webfig.zip) · [安装指南](docs/INSTALL.zh-CN.md)
 
-## 安装
+![同一个 720 × 480 的 Field Notes 页面，左侧是 Chrome 原网页，右侧是导入后从 Figma 导出的画框](docs/media/webpage-to-figma.png)
 
-准备好 Figma 桌面端和 Google Chrome 116 或以上版本。从下表选择对应安装包，完整解压到一个文件夹。包内已带本机渲染器和运行环境。
+两张图使用同一份 [Field Notes 源文件](examples/field-notes)。右图里有 12 个可编辑文字层、一组可调整色标的三色渐变，页脚只保留顶部描边。本次 Figma 环境把 Arial 匹配为 Inter、Georgia 匹配为 Noto Serif，标题字形的差别也保留在图中。
 
-| 电脑 | 下载 | 双击运行 |
+## 快速开始
+
+准备 Figma 桌面版和 Google Chrome 116 或更高版本。完整解压对应的 ZIP，双击安装脚本。脚本会安装本机渲染器和运行环境，并与 Figma 插件配对。
+
+| 电脑 | 安装包 | 双击运行 |
 | --- | --- | --- |
-| Apple 芯片 Mac | [macOS arm64 安装包](https://github.com/luoboruodai/webpage-to-figma/releases/download/v1.2.0/Webpage-to-Figma-1.2.0-macOS-arm64.zip) | `Install-macOS.command` |
-| Intel 芯片 Mac | [macOS Intel 安装包](https://github.com/luoboruodai/webpage-to-figma/releases/download/v1.2.0/Webpage-to-Figma-1.2.0-macOS-x64.zip) | `Install-macOS.command` |
-| Intel 或 AMD 芯片 Windows | [Windows x64 安装包](https://github.com/luoboruodai/webpage-to-figma/releases/download/v1.2.0/Webpage-to-Figma-1.2.0-Windows-x64.zip) | `Install-Windows.cmd` |
+| Apple 芯片 Mac | [下载 arm64 版](https://github.com/luoboruodai/webpage-to-figma/releases/download/v1.3.0/Webpage-to-Figma-1.3.0-macOS-arm64.zip) | `Install-macOS.command` |
+| Intel 芯片 Mac | [下载 x64 版](https://github.com/luoboruodai/webpage-to-figma/releases/download/v1.3.0/Webpage-to-Figma-1.3.0-macOS-x64.zip) | `Install-macOS.command` |
+| Intel 或 AMD 芯片 Windows | [下载 x64 版](https://github.com/luoboruodai/webpage-to-figma/releases/download/v1.3.0/Webpage-to-Figma-1.3.0-Windows-x64.zip) | `Install-Windows.cmd` |
 
-脚本会把组件安装到当前用户目录，配对 Figma 插件和本机服务，并显示两个登记位置。首次使用时各确认一次：
+首次安装会打开引导页，显示两个登记路径。在 Figma 设计文件里选择 **Plugins → Development → Import plugin from manifest…**，选中已安装的 `plugin/manifest.json`。在 Chrome 打开 `chrome://extensions`，开启**开发者模式**，点**加载已解压的扩展程序**，选择已安装的 `browser-extension` 文件夹。
 
-1. 在 Figma 桌面端打开设计文件，选择 **Plugins → Development → Import plugin from manifest…**，选中安装目录里的 `plugin/manifest.json`。
-2. 在 Chrome 打开 `chrome://extensions`，开启**开发者模式**，点**加载已解压的扩展程序**，选择安装目录里的 `browser-extension` 文件夹。可以将图标固定到工具栏。
+**动手改一次标题。** 下载[示例采集包](https://raw.githubusercontent.com/luoboruodai/webpage-to-figma/v1.3.0/examples/field-notes.webfig.zip)，在 Figma 插件首页点**打开采集包**，直接选择 ZIP。双击 “The high pass” 即可改字。要从源码重做同一张图，选择**本地 HTML → 选择文件夹**，打开安装包内的 `examples/field-notes`，将画板设为**自定义 720 × 480** 后导入。
 
-日常使用和原位升级都沿用这两个位置。GitHub 页面底部的 **Source code** 提供开发源码，双击安装请选择上表的 ZIP。
+## 根据手头的内容选择入口
 
-## 两种导入方式
-
-| 要保存的内容 | 操作 |
+| 你已有的内容 | 操作 |
 | --- | --- |
-| 指定尺寸的网页 | 在 Figma 打开 **Webpage to Figma**，粘贴链接，选择桌面、平板、手机或按内容自适应，然后点**导入设计稿**。本机渲染器使用专用 Chrome 配置。 |
-| 已打开网页的当前状态 | 在 Chrome 调好页面，点扩展图标 → **截图并采集当前状态**。回到 Figma 点**打开采集包**，选择下载的 ZIP。 |
+| 一个网址，想看某个尺寸下的布局 | 选择**网页链接**，粘贴网址，选桌面、平板、手机、自适应或自定义尺寸，再点**导入设计稿**。渲染器使用独立的 Chrome 配置。 |
+| 已登录、已滚动或已展开菜单的标签页 | 在 Chrome 工具栏弹窗点**截图并采集当前状态**，回到 Figma 点**打开采集包**并选择下载的 ZIP。弹窗保留网页当前宽度。 |
+| 一段 HTML、一个文件或一个文件夹 | 选择**本地 HTML**，粘贴源码或选择文件。页面有相对路径引用的样式、图片或字体时，选择包含这些资源的文件夹。有多个 HTML 时可以指定入口。 |
 
-采集弹窗保留网页原有宽度；开始采集后可以收起弹窗。采集包保存当时的视口截图、已挂载元素、样式和图片，可以离线重开，也可以交给同事继续设计。
+**可编辑的内容。** 文字会生成原生文字层，优先匹配 Chrome 实际绘制时使用的字体。图片可转为可替换填充，SVG 可转为矢量图层。支持的 CSS 线性和径向渐变可直接编辑色标，同色实线边框会保留各边宽度。已挂载的画框、裁切和支持的滚动区域保留原布局。
 
-## 导入后可以改什么
-
-- **文字**会生成原生 Figma 文字层。网址导入优先匹配 Chrome 实际绘制时用到的字体，本机缺少字体时按网页的备选字体匹配。
-- **图片和 SVG** 会尽可能转为可替换填充和矢量图层。符合条件的图片同时保留原图和按浏览器绘制结果校准的填充。
-- **布局**保留画框、坐标、裁切和支持的滚动区域。长页可选择自适应尺寸，展开已经挂载的内容。
-
-虚拟列表尚未加载的项目、跨域内嵌页、视频、复杂 CSS 和字体抗锯齿会影响还原效果。生成的是当前状态的设计快照。分享采集包前，请检查页面中可见的个人内容和已填表单。
+**采集范围。** 本地 HTML 按静态页面渲染，只使用选入的资源。依赖 JavaScript、远程资源或登录状态时，请在 Chrome 打开页面后采集。采集包会包含页面内容及视口截图，分享私人页面前请先检查。尚未挂载的虚拟列表项、跨域内嵌页、视频、锥形或重复渐变等复杂样式可能与浏览器有差异。
 
 ## 本地开发
 
-使用 Python 3 构建插件，使用 Node.js 20 或更高版本运行 JavaScript 测试。
+使用 Python 3 构建插件，使用 Node.js 20 或更高版本运行 JavaScript 测试。渲染器测试会调用本机 Chrome。
 
 ```sh
 python3 build.py --plugins-only
@@ -52,4 +46,4 @@ node --test tests/*.test.js
 python3 -m unittest discover -s renderer -p 'test_*.py'
 ```
 
-Figma 导入器在 `src/`，Chrome 扩展在 `browser-extension/`，本机渲染器在 `renderer/`。发布流程在各目标系统构建原生程序。[渲染服务](renderer/README.md) · [第三方声明](THIRD-PARTY.md) · [反馈问题](https://github.com/luoboruodai/webpage-to-figma/issues)
+导入器位于 `src/`，工具栏弹窗位于 `browser-extension/`，本机渲染器位于 `renderer/`。本地 HTML 与渐变转换参考了 [Open HTML to Figma](https://github.com/kevicebryan/open-htmltofigma)。[第三方声明](THIRD-PARTY.md) · [渲染服务](renderer/README.md) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/luoboruodai/webpage-to-figma/issues)

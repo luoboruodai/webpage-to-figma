@@ -533,7 +533,7 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     var c = color(value);
     return c ? [{ type: 'SOLID', color: { r: c.r, g: c.g, b: c.b }, opacity: c.a }] : [];
   }
-  function backgroundPaint(spec) {
+  function solidBackgroundPaint(spec) {
     var fills = paint(spec.background), src = fills[0], sample = spec.backgroundSample;
     if (!src || !sample || src.opacity <= 0 || src.opacity >= 1) return fills;
     if (![sample.backdrop, sample.composite].every(function (rgb) {
@@ -555,6 +555,26 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     }
     if (keys.every(function (key) { return display[key] === src.color[key]; })) return fills;
     return [Object.assign({}, src, {color:display}), Object.assign({}, src, {visible:false})];
+  }
+  function backgroundPaint(spec) {
+    var fills = solidBackgroundPaint(spec);
+    if (!Array.isArray(spec.backgroundGradients)) return fills;
+    var gradients = spec.backgroundGradients.map(function (fill) {
+      if (!fill || !['GRADIENT_LINEAR', 'GRADIENT_RADIAL'].includes(fill.type) ||
+          !Array.isArray(fill.gradientTransform) || fill.gradientTransform.length !== 2 ||
+          !fill.gradientTransform.every(function (row) { return Array.isArray(row) && row.length === 3 && row.every(Number.isFinite); }) ||
+          !Array.isArray(fill.gradientStops) || fill.gradientStops.length < 2) throw Error('Invalid gradient background');
+      var last = -Infinity;
+      for (var stop of fill.gradientStops) {
+        if (!Number.isFinite(stop.position) || stop.position < last || stop.position < 0 || stop.position > 1 ||
+            !stop.color || !['r','g','b','a'].every(function (channel) {
+              return Number.isFinite(stop.color[channel]) && stop.color[channel] >= 0 && stop.color[channel] <= 1;
+            })) throw Error('Invalid gradient stop');
+        last = stop.position;
+      }
+      return {type:fill.type, gradientTransform:fill.gradientTransform, gradientStops:fill.gradientStops};
+    });
+    return fills.concat(gradients.reverse());
   }
   function bytesFor(value) {
     if (value instanceof Uint8Array) return value;
@@ -594,6 +614,12 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     if ('strokes' in node && spec.stroke) {
       node.strokes = paint(spec.stroke);
       node.strokeWeight = Math.max(0, number(spec.strokeWidth, 1));
+      if ('strokeTopWeight' in node && Array.isArray(spec.strokeWidths) && spec.strokeWidths.length === 4 &&
+          spec.strokeWidths.every(function (width) { return Number.isFinite(width) && width >= 0; })) {
+        ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'].forEach(function (side, index) {
+          node[side] = spec.strokeWidths[index];
+        });
+      }
       node.strokeAlign = 'INSIDE';
     }
     var shadows = Array.isArray(spec.shadows) ? spec.shadows : spec.shadow ? [spec.shadow] : [];
@@ -634,7 +660,10 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     });
     background.fills = frame.fills;
     background.strokes = frame.strokes;
-    background.strokeWeight = frame.strokeWeight;
+    if (typeof frame.strokeWeight === 'number') background.strokeWeight = frame.strokeWeight;
+    ['strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight'].forEach(function (side) {
+      if (Number.isFinite(frame[side])) background[side] = frame[side];
+    });
     background.strokeAlign = frame.strokeAlign;
     background.effects = frame.effects;
     frame.fills = [];
@@ -771,7 +800,7 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
   function phaseBorder(card, spec, parent) {
     // Blink paints these clipped, one-image cards on a local pixel grid, then translates them.
     // Keep the original editable stroke; two native strips correct its fractional straight edges.
-    if (!spec.imagePaddingClip || spec.borderUniformColor !== true || !spec.clip ||
+    if (spec.strokeWidths || !spec.imagePaddingClip || spec.borderUniformColor !== true || !spec.clip ||
         spec.strokeWidth !== 1 || spec.backgroundSample || spec.opacity != null && spec.opacity !== 1 ||
         spec.shadow || spec.shadows && spec.shadows.length || !Array.isArray(spec.radii) ||
         spec.radii.length !== 4 || !Array.isArray(spec.children) || spec.children.length !== 1 ||
@@ -1068,7 +1097,7 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
       applyScroll(node, spec.scroll, node.name);
       var children = Array.isArray(spec.children) ? spec.children : [];
       for (i = 0; i < children.length; i++) await make(children[i], node);
-      if (children.length === 1 && spec.imagePaddingClip && Array.isArray(spec.radii) &&
+      if (!spec.strokeWidths && children.length === 1 && spec.imagePaddingClip && Array.isArray(spec.radii) &&
           spec.radii.length === 4 && Number.isFinite(spec.strokeWidth) && spec.strokeWidth > 0) {
         clipSampledImage(node, spec, node.children[0]);
       }
@@ -1142,7 +1171,7 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     var scrollY = contentHeight > viewHeight + 1;
     var pageScroll = scrollX && scrollY ? 'BOTH' : scrollX ? 'HORIZONTAL' : scrollY ? 'VERTICAL' : 'NONE';
     root.resize(viewWidth, viewHeight);
-    root.fills = paint(first.background || '#fff');
+    root.fills = paint(first.backgroundGradients ? '#fff' : first.background || '#fff');
     root.clipsContent = true;
     applyScroll(root, pageScroll, root.name);
     var content = figma.createFrame();
@@ -1153,7 +1182,7 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     var savedScroll = doc.captureState && doc.captureState.scroll || doc.viewport && doc.viewport.scroll || {};
     content.x = fitContent ? 0 : -number(savedScroll.x,0);
     content.y = fitContent ? 0 : -number(savedScroll.y,0);
-    content.fills = [];
+    content.fills = first.backgroundGradients ? backgroundPaint(first) : [];
     content.clipsContent = false;
     if (Array.isArray(first.children)) {
       for (var j = 0; j < first.children.length; j++) await make(first.children[j], content);

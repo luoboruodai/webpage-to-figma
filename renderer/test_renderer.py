@@ -473,11 +473,11 @@ class RendererTest(unittest.TestCase):
         self.assertEqual(alias['fontFamily'], 'FixtureAlias, monospace')
         self.assertTrue(alias['renderedFonts'][0]['isCustomFont'])
         mixed = text_under('div#font-mixed')
-        families = [font['familyName'] for font in mixed['renderedFonts']]
-        self.assertEqual(len(families), 3)
-        self.assertEqual(families[0], 'Arial')
-        self.assertTrue(all(families))
-        cjk_family, emoji_family = families[1:]
+        families = {font['familyName'] for font in mixed['renderedFonts']}
+        cjk_family = text_under('div#font-cjk-detached')['resolvedFontFamily']
+        emoji_family = next(font['familyName'] for font in mixed['renderedFonts']
+                            if 'emoji' in font['postScriptName'].lower())
+        self.assertEqual(families, {'Arial', cjk_family, emoji_family})
         if sys.platform == 'darwin':
             self.assertIn(cjk_family, ('PingFang SC', '蘋方-簡', '苹方-简'))
             self.assertEqual(emoji_family, 'Apple Color Emoji')

@@ -32,8 +32,6 @@ jobs:
           python build.py --plugins-only
           git diff --exit-code -- code.js ui.html browser-extension/ 网页采集.html
           node --test tests/*.test.js
-      - name: Test the renderer and installer
-        run: python -m unittest discover -s renderer -p 'test_*.py'
       - name: Freeze the runtime and build the platform ZIP
         run: |
           python -m pip install pyinstaller==6.22.3
@@ -41,6 +39,8 @@ jobs:
           python scripts/package_release.py "${{ matrix.target }}" "dist/${{ matrix.executable }}"
       - name: Install twice from the ZIP and import a real Chrome page
         run: python scripts/smoke_release.py --register-service
+      - name: Test the renderer and installer
+        run: python -m unittest discover -s renderer -p 'test_*.py'
       - uses: actions/upload-artifact@v7
         with:
           name: Webpage-to-Figma-${{ matrix.target }}

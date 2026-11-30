@@ -284,6 +284,9 @@ test('retains actual website fonts within a mixed text layer and uses CSS for ol
   const alias = await resolve('Editorial Alias, Arial', 'Regular',
     {familyName:'Georgia', postScriptName:'Georgia-Italic'});
   assert.equal(alias.style, 'Italic');
+  const localized = await resolve('Arial, sans-serif', 'Regular',
+    {familyName:'蘋方-簡', postScriptName:'PingFangSC-Regular'});
+  assert.equal(localized.family, 'PingFang SC');
   assert.equal((await resolve('Brand, Arial', 'Regular', {familyName:'.AppleSystemUIFont'})).family, 'SF Pro');
 });
 

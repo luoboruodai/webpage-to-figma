@@ -1,0 +1,57 @@
+:root {
+  color-scheme: dark;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #f3f5f3;
+  background: #202323;
+  --muted: #b2bcb6;
+  --line: #424947;
+  --accent: #83e9af;
+}
+* { box-sizing: border-box }
+html, body { width: 360px; margin: 0 }
+body { overflow-x: hidden }
+h1, h2, p { margin: 0 }
+svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+button { font: inherit; cursor: pointer; color: inherit }
+button:disabled { cursor: default; opacity: .52 }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+header, .brand, .section-head, .dimensions, .receipt, .primary, .secondary, .icon-button { display: flex; align-items: center }
+header { justify-content: space-between; padding: 12px 16px 12px 20px; border-bottom: 1px solid var(--line) }
+.brand { gap: 9px; font-size: 15px; font-weight: 650; letter-spacing: -.02em }
+.brand .mark { width: 25px; height: 25px; color: var(--accent); stroke-width: 1.8 }
+.icon-button { justify-content: center; width: 28px; height: 28px; padding: 5px; border: 0; border-radius: 5px; color: var(--muted); background: transparent }
+.icon-button:hover { color: white; background: #353b38 }
+main { padding: 14px 20px 16px }
+.section-head { justify-content: space-between; gap: 10px }
+h1, h2 { font-size: 12px; font-weight: 600; line-height: 1.5 }
+#targetLabel { color: var(--muted) }
+#refresh svg { width: 15px; height: 15px }
+.page-info { margin: 4px 0 16px; padding: 12px 14px; background: #2a2e2c; border: 1px solid var(--line); border-radius: 9px }
+#pageTitle { font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+#pageUrl { color: var(--muted); margin-top: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px }
+.dimensions { gap: 7px; margin-top: 11px; color: #d4ded7; font-size: 12px; font-variant-numeric: tabular-nums }
+.dimensions:has(#pageSize[hidden]) { display: none }
+.dimensions svg { width: 15px; height: 15px; color: var(--muted) }
+.primary, .secondary { width: 100%; justify-content: center; gap: 9px; border-radius: 7px; font-weight: 600 }
+.primary { padding: 10px 14px; min-height: 42px; font-size: 14px; color: #10281b; background: var(--accent); border: 0 }
+.primary:hover:not(:disabled) { background: #9ef1c2 }
+.primary:active:not(:disabled) { background: #69d998 }
+#status { color: var(--muted); font-size: 12px; margin-top: 9px; overflow-wrap: anywhere }
+#status:empty { display: none }
+#status[data-kind=error] { color: #ffc0ae }
+#result { padding-top: 13px; margin-top: 14px; border-top: 1px solid var(--line) }
+.receipt { gap: 12px }
+#previewFrame { flex: none; width: 64px; height: 46px; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #2a2e2c }
+#previewFrame img { width: 100%; height: 100%; object-fit: contain; display: block }
+.receipt-details { flex: 1; min-width: 0 }
+#summary, #captureTime, .destination, details { font-size: 11px; color: var(--muted) }
+#summary { margin-top: 3px }
+.secondary { border: 1px solid var(--line); background: transparent; padding: 6px; margin-top: 10px; min-height: 32px; font-size: 12px }
+.secondary:hover { background: #343a36 }
+.secondary svg { width: 14px; height: 14px }
+details { margin-top: 10px }
+summary { cursor: pointer }
+#warnings ul { overflow-wrap: anywhere; padding-left: 18px; margin: 7px 0 0 }
+#result:not([hidden]) + .destination { display: none }
+.destination { margin-top: 10px; text-align: center }
+[hidden] { display: none !important }

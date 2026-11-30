@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Webpage to Figma · 网页采集",
+  "version": "1.2.0",
+  "description": "Capture a webpage as editable Figma layers. 采集当前网页的图层、样式与截图，在 Figma 中继续编辑。",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "offscreen",
+    "tabs"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "Webpage to Figma · 采集当前网页",
+    "default_popup": "panel.html",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:47831/browser-capture*",
+        "http://127.0.0.1:47831/browser-capture*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png"
+  }
+}

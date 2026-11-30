@@ -1,0 +1,17 @@
+{
+  "name": "Webpage to Figma",
+  "id": "local-webpage-to-figma-studio",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": [
+    "figma"
+  ],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": [
+      "http://localhost:47831"
+    ],
+    "reasoning": "Connects only to the paired Chrome renderer on this computer to import a web page as editable layers."
+  }
+}

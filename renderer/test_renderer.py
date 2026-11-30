@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import struct
 import sys
 import tempfile
 import threading
@@ -185,6 +186,15 @@ def png_rgba_pixel(data_url, x, y):
     return tuple(previous[x * 4:x * 4 + 4])
 
 
+def solid_rgb_png(width, height, color):
+    def chunk(kind, payload):
+        return struct.pack('!I', len(payload)) + kind + payload + struct.pack('!I', zlib.crc32(kind + payload))
+    header = struct.pack('!IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    rows = (b'\0' + bytes(color) * width) * height
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
+    return base64.b64encode(png).decode('ascii')
+
+
 @unittest.skipUnless(DEFAULT_CHROME.is_file(), 'Google Chrome is not installed')
 class RendererTest(unittest.TestCase):
     @classmethod
@@ -222,6 +232,53 @@ class RendererTest(unittest.TestCase):
         result = response.status, dict(response.getheaders()), json.loads(data) if data else None
         connection.close()
         return result
+
+    def assert_fixture_background_samples(self, nodes, screenshot):
+        width, height, pixels = _png_rgb(screenshot)
+        self.assertEqual((width, height), (800, 600))
+        def pixel(x, y):
+            start = (y * width + x) * 3
+            return list(pixels[start:start + 3])
+        direct = pixel(565, 123)
+        self.assertNotIn('backgroundSample', next(node for node in nodes if node['name'] == 'div#proof-direct'))
+        for name, x in [('div#proof-composited', 609), ('div#proof-filtered', 653)]:
+            frame = next(node for node in nodes if node['name'] == name)
+            sampled = pixel(x, 123)
+            if sampled == direct:
+                self.assertNotIn('backgroundSample', frame)
+            else:
+                self.assertEqual(frame['backgroundSample'], {
+                    'backdrop': [251, 250, 249], 'composite': sampled})
+
+    def assert_fixture_border_proof(self, card, screenshot):
+        width, _, pixels = _png_rgb(screenshot)
+        def pixel(x, y):
+            start = (y * width + x) * 3
+            return pixels[start:start + 3]
+        expected_sides = []
+        for side, column, neighbor, center in [('left', 623, 622, 84), ('right', 687, 688, 171)]:
+            for coverage in range(center - 2, center + 3):
+                # This fixture has an alpha-33 black border over the alpha-77
+                # RGB(197,152,112) fill. Its premultiplied values are (51,40,30), alpha 100.
+                target = bytes(255 - (100 * coverage + 127) // 255 + (value * coverage + 127) // 255
+                               for value in (51, 40, 30))
+                run = longest = 0
+                for y in range(368, 394):
+                    run = run + 1 if pixel(column, y) == target and pixel(neighbor, y) == b'\xff\xff\xff' else 0
+                    longest = max(longest, run)
+                if longest >= 8:
+                    expected_sides.append(side)
+                    break
+        self.assertEqual([edge['side'] for edge in card.get('verifiedBorderEdges', [])], expected_sides)
+        for edge in card.get('verifiedBorderEdges', []):
+            column, neighbor = (623, 622) if edge['side'] == 'left' else (687, 688)
+            coverage = edge['coverage']
+            expected = bytes(255 - (100 * coverage + 127) // 255 + (value * coverage + 127) // 255
+                             for value in (51, 40, 30))
+            self.assertGreaterEqual(edge['bottom'] - edge['top'], 8)
+            for y in range(361 + edge['top'], 361 + edge['bottom']):
+                self.assertEqual(pixel(column, y), expected)
+                self.assertEqual(pixel(neighbor, y), b'\xff\xff\xff')
 
     def test_fractional_image_border_requires_matching_pixels_and_white_backdrop(self):
         card = {'width': 18, 'height': 20, 'radii': [2]*4,
@@ -327,7 +384,7 @@ class RendererTest(unittest.TestCase):
         card_one = next(node for node in nodes if node['name'] == 'div#border-card-one')
         card_two = next(node for node in nodes if node['name'] == 'div#border-card-two')
         self.assertTrue(card_two['imagePaddingClip'])
-        self.assertEqual([edge['side'] for edge in card_two['verifiedBorderEdges']], ['left'])
+        self.assert_fixture_border_proof(card_two, body['viewportReference'].split(',', 1)[1])
         self.assertNotIn('imagePaddingClip', card_one)
         self.assertEqual((card_one['x'], card_one['y'], card_one['width'], card_one['height']),
                          (101, 301, 64, 40))
@@ -374,10 +431,7 @@ class RendererTest(unittest.TestCase):
         direct = next(node for node in nodes if node['name'] == 'div#proof-direct')
         composited = next(node for node in nodes if node['name'] == 'div#proof-composited')
         filtered = next(node for node in nodes if node['name'] == 'div#proof-filtered')
-        self.assertNotIn('backgroundSample', direct)
-        expected_sample = {'backdrop': [251, 250, 249], 'composite': [227, 238, 250]}
-        self.assertEqual(composited['backgroundSample'], expected_sample)
-        self.assertEqual(filtered['backgroundSample'], expected_sample)
+        self.assert_fixture_background_samples(nodes, body['viewportReference'].split(',', 1)[1])
         self.assertEqual(composited['background'], 'rgba(23, 131, 255, 0.1)')
         self.assertFalse(any(key.startswith('backgroundProbe') for node in nodes for key in node))
         self.assertEqual(body['warnings'], [
@@ -423,9 +477,10 @@ class RendererTest(unittest.TestCase):
         self.assertEqual(len(families), 3)
         self.assertEqual(families[0], 'Arial')
         self.assertTrue(all(families))
-        if sys.platform == 'darwin':
-            self.assertEqual(families, ['Arial', 'PingFang SC', 'Apple Color Emoji'])
         cjk_family, emoji_family = families[1:]
+        if sys.platform == 'darwin':
+            self.assertIn(cjk_family, ('PingFang SC', '蘋方-簡', '苹方-简'))
+            self.assertEqual(emoji_family, 'Apple Color Emoji')
         self.assertEqual([(run['start'], run['end'], run['familyName']) for run in mixed['fontRuns']],
                          [(0, 6, 'Arial'), (6, 8, cjk_family),
                           (8, 9, 'Arial'), (9, 11, emoji_family)])
@@ -678,11 +733,10 @@ class RendererTest(unittest.TestCase):
             before = page.call('Runtime.evaluate', {
                 'expression': 'document.adoptedStyleSheets.length',
                 'contextId': context_id, 'returnByValue': True})['result']['value']
+            screenshot = page.call('Page.captureScreenshot', {'format': 'png', 'fromSurface': True})['data']
             add_background_samples(page, context_id, document)
             nodes = list(walk(document['root']))
-            composited = next(node for node in nodes if node['name'] == 'div#proof-composited')
-            self.assertEqual(composited['backgroundSample'], {
-                'backdrop': [251, 250, 249], 'composite': [227, 238, 250]})
+            self.assert_fixture_background_samples(nodes, screenshot)
             cleanup = page.call('Runtime.evaluate', {'expression': '''({
               markers:document.querySelectorAll('[data-webfig-background-proof]').length,
               sheets:document.adoptedStyleSheets.length,
@@ -690,6 +744,22 @@ class RendererTest(unittest.TestCase):
             })''', 'contextId': context_id, 'returnByValue': True})['result']['value']
             self.assertEqual(cleanup, {'markers': 0, 'sheets': before,
                                        'color': 'rgba(23, 131, 255, 0.1)'})
+            # Exercise the exact premultiplied calibration even on browser
+            # backends whose real compositing already equals direct CSS alpha.
+            document = collect()
+            def calibration_crop(websocket, context, viewport, area):
+                if area['left'] != 594:
+                    return _full_viewport_crop(websocket, context, viewport, area)
+                hidden = page.call('Runtime.evaluate', {
+                    'expression': "getComputedStyle(document.getElementById('proof-composited')).backgroundColor === 'rgba(0, 0, 0, 0)'",
+                    'contextId': context_id, 'returnByValue': True})['result']['value']
+                return solid_rgb_png(area['right'] - area['left'], area['bottom'] - area['top'],
+                                     [251, 250, 249] if hidden else [227, 238, 250])
+            with patch('renderer.server._full_viewport_crop', side_effect=calibration_crop):
+                add_background_samples(page, context_id, document)
+            calibrated = next(node for node in walk(document['root']) if node['name'] == 'div#proof-composited')
+            self.assertEqual(calibrated['backgroundSample'], {
+                'backdrop': [251, 250, 249], 'composite': [227, 238, 250]})
             document = collect()
             page.call('Runtime.evaluate', {'expression': '''
               document.getElementById('proof-composited').style.backgroundColor = 'rgba(255, 0, 0, 0.1)';

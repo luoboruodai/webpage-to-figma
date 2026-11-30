@@ -186,6 +186,7 @@ def install(source, support, launch_agents=None, dry_run=False, start=True, open
         shutil.rmtree(backup)
     backup.mkdir()
     changed = []
+    file_backups = {}
     stopped = False
     with tempfile.TemporaryDirectory(prefix='.install-', dir=support) as temporary:
         staged = Path(temporary)
@@ -209,6 +210,16 @@ def install(source, support, launch_agents=None, dry_run=False, start=True, open
             (staged / 'runtime').mkdir()
             shutil.copy2(runtime / runner_name, staged / 'runtime' / runner_name)
             os.chmod(staged / 'runtime' / runner_name, 0o755)
+        startup = launch_agent if sys.platform == 'darwin' else paths['startup']
+        files = [paths['guide'], config, *(paths['renderer'] / item.name for item in (staged / 'renderer-files').iterdir())]
+        if start:
+            files.append(startup)
+        for index, destination in enumerate(files):
+            previous = None
+            if destination.exists():
+                previous = backup / ('file-' + str(index))
+                shutil.copy2(destination, previous)
+            file_backups[destination] = previous
         if start:
             stop_service(support, launch_agent, port, token)
             stopped = True
@@ -225,13 +236,11 @@ def install(source, support, launch_agents=None, dry_run=False, start=True, open
             os.chmod(renderer, 0o700)
             os.chmod(support / 'plugin', 0o700)
             os.chmod(support / 'plugin/ui.html', 0o600)
-            (backup / 'renderer').mkdir()
             for item in (staged / 'renderer-files').iterdir():
                 destination = renderer / item.name
-                if destination.exists():
-                    shutil.copy2(destination, backup / 'renderer' / item.name)
                 shutil.copy2(item, destination)
-            write_private_json(config, {'token': token})
+            if not config.exists():
+                write_private_json(config, {'token': token})
             guide = write_guide(support)
             if start:
                 start_service(support, launch_agent, port)
@@ -249,10 +258,12 @@ def install(source, support, launch_agents=None, dry_run=False, start=True, open
                 previous = backup / name
                 if previous.exists():
                     previous.rename(destination)
-            if (backup / 'renderer').exists():
-                for item in (backup / 'renderer').iterdir():
-                    shutil.copy2(item, support / 'renderer' / item.name)
-            if stopped and (support / 'plugin/manifest.json').exists():
+            for destination, previous in file_backups.items():
+                if previous is None:
+                    destination.unlink(missing_ok=True)
+                else:
+                    shutil.copy2(previous, destination)
+            if stopped and startup.is_file() and paths['manifest'].exists():
                 start_service(support, launch_agent, port)
             raise
     if open_guide:

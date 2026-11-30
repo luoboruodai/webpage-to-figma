@@ -59,6 +59,13 @@ class InstallerTests(unittest.TestCase):
                 self.run_install()
         self.assertEqual(plugin.read_text(), 'previous plugin')
 
+    def test_failed_first_install_removes_incomplete_pairing_and_payload(self):
+        with patch('renderer.install.write_guide', side_effect=OSError('unwritable guide')):
+            with self.assertRaises(OSError):
+                self.run_install()
+        for name in ('plugin', 'browser-extension', 'renderer/config.json', 'renderer/server.py', 'START-HERE.html'):
+            self.assertFalse((self.support / name).exists(), name)
+
     def test_incomplete_source_is_rejected_before_creating_destination(self):
         absent = Path(self.temporary.name) / 'empty'
         absent.mkdir()

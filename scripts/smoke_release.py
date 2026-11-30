@@ -89,16 +89,30 @@ def smoke(archive, register):
             run_installer()
             assert probe.read_text(encoding='utf-8') == 'keep'
             assert json.loads(config.read_text(encoding='utf-8'))['token'] == token
-            if not register:
+            if register and windows:
+                startup = Path(os.environ['APPDATA']) / 'Microsoft/Windows/Start Menu/Programs/Startup/WebpageToFigma.vbs'
+                assert startup.is_file()
+                request(port, '/shutdown', token, {})
+                for _ in range(100):
+                    try:
+                        with socket.create_connection(('127.0.0.1', port), timeout=.2):
+                            time.sleep(.1)
+                    except OSError:
+                        break
+                subprocess.run(['wscript.exe', '//B', '//NoLogo', str(startup)], check=True, timeout=20)
+            elif register:
+                subprocess.run(['launchctl', 'print', f'gui/{os.getuid()}/com.webpagetofigma.renderer'],
+                               check=True, stdout=subprocess.DEVNULL)
+            else:
                 runner = support / 'runtime' / ('webfig-setup.exe' if windows else 'webfig-setup')
                 process = subprocess.Popen([str(runner), 'serve', '--config', str(config), '--capture-script',
                     str(support / 'renderer/capture.js'), '--profile', str(profile), '--port', str(port)])
-                for _ in range(100):
-                    try:
-                        if request(port, '/health', token)['status'] == 'ok':
-                            break
-                    except OSError:
-                        time.sleep(.1)
+            for _ in range(100):
+                try:
+                    if request(port, '/health', token)['status'] == 'ok':
+                        break
+                except OSError:
+                    time.sleep(.1)
             assert request(port, '/health', token)['status'] == 'ok'
             with ThreadingHTTPServer(('127.0.0.1', 0), Page) as site:
                 threading.Thread(target=site.serve_forever, daemon=True).start()

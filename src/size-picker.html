@@ -1,0 +1,55 @@
+<fieldset id="viewportSizes"><legend>画板尺寸</legend>
+  <svg class="size-symbols" aria-hidden="true" width="0" height="0"><defs>
+    <symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
+    <symbol id="tablet" viewBox="0 0 24 24"><rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="mobile" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11.5 18.5h1"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="1.5"/><path d="m4 16-2 3h20l-2-3"/></symbol>
+    <symbol id="slide" viewBox="0 0 24 24"><path d="M2.5 4.5h19M4 5v11h16V5m-8 11v4m-4 1 4-3 4 3"/></symbol>
+    <symbol id="paper" viewBox="0 0 24 24"><path d="M5 2.5h9l5 5v14H5zM14 3v5h5"/></symbol>
+    <symbol id="letter" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="1"/><path d="M8 8h8M8 12h6"/></symbol>
+    <symbol id="fit" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><rect x="7" y="8" width="10" height="8" rx="1"/></symbol>
+    <symbol id="custom" viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h8m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+  </defs></svg>
+  <div class="sizes">
+    <label class="size-option">
+      <input type="radio" name="size" value="1440x900">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#desktop"/></svg><span><b>桌面</b><small>1440 × 900</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="768x1024">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#tablet"/></svg><span><b>平板</b><small>768 × 1024</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="390x844">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#mobile"/></svg><span><b>手机</b><small>390 × 844</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="1280x832">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#laptop"/></svg><span><b>笔记本</b><small>1280 × 832</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="1920x1080">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#slide"/></svg><span><b>演示</b><small>1920 × 1080</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="794x1123">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#paper"/></svg><span><b>A4</b><small>794 × 1123</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="816x1056">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#letter"/></svg><span><b>Letter</b><small>816 × 1056</small></span></span>
+    </label>
+    <label class="size-option" title="根据所导入的网页大小自适应">
+      <input type="radio" name="size" value="content">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#fit"/></svg><span><b>自适应</b><small>网页大小</small></span></span>
+    </label>
+    <label class="size-option">
+      <input type="radio" name="size" value="custom">
+      <span class="card"><svg class="icon" aria-hidden="true"><use href="#custom"/></svg><span><b>自定义</b><small>输入宽高</small></span></span>
+    </label>
+  </div>
+  <div id="customFields" class="custom-fields" hidden>
+    <label class="number-field">宽<input id="customWidth" type="number" required min="320" max="3840" value="1440" aria-label="宽（像素）"></label>
+    <label class="number-field">高<input id="customHeight" type="number" required min="240" max="2160" value="900" aria-label="高（像素）"></label>
+  </div>
+</fieldset>

@@ -82,7 +82,63 @@ async function runtimeMessage(type, data = {}) {
 function snapshotProgress(id, status) {
   chrome.runtime.sendMessage({target:'capture-runtime',type:'snapshot-progress',id,status}).catch(() => {});
 }
-async function snapshot(tab, id) {
+function validateViewport(viewport) {
+  if (viewport === undefined || viewport === null) return viewport;
+  if (!Number.isInteger(viewport.width) || viewport.width < 320 || viewport.width > 3840 ||
+      !Number.isInteger(viewport.height) || viewport.height < 240 || viewport.height > 2160)
+    throw Error('采集尺寸须为整数，宽 320–3840，高 240–2160。');
+  return {width:viewport.width, height:viewport.height};
+}
+async function verifyTarget(tab) {
+  const current = await chrome.tabs.get(tab.id);
+  const [active] = await chrome.tabs.query({active:true, windowId:tab.windowId});
+  if (active?.id !== tab.id || current.url !== tab.url || !permittedUrl(current.url))
+    throw Error('当前标签页已改变，请确认网页后再次采集。');
+}
+async function settleViewport() {
+  await document.fonts.ready;
+  await new Promise(resolve => {
+    const timer = setTimeout(resolve, 1000);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+  });
+}
+async function snapshot(tab, id, viewport) {
+  viewport = validateViewport(viewport);
+  if (!viewport) return snapshotCurrent(tab, id);
+  await verifyTarget(tab);
+  const original = await execute(tab.id, pageState);
+  const debuggee = {tabId:tab.id};
+  const targets = await chrome.debugger.getTargets();
+  if (targets.some(target => target.tabId === tab.id && target.attached))
+    throw Error('此网页正在使用开发者工具或其他调试器，请关闭后再按尺寸采集。');
+  let attached = false;
+  try {
+    await chrome.debugger.attach(debuggee, '1.3');
+    attached = true;
+    await verifyTarget(tab);
+    snapshotProgress(id, '正在按 ' + viewport.width + ' × ' + viewport.height + ' 排版…');
+    await chrome.debugger.sendCommand(debuggee, 'Emulation.setDeviceMetricsOverride', {
+      width:viewport.width, height:viewport.height, deviceScaleFactor:1, mobile:false
+    });
+    await execute(tab.id, settleViewport);
+    await verifyTarget(tab);
+    const measured = await execute(tab.id, pageState);
+    if (measured.viewport.width !== viewport.width || measured.viewport.height !== viewport.height)
+      throw Error('Chrome 未能应用所选视口尺寸，请重试。');
+    return await snapshotCurrent(tab, id, debuggee);
+  } finally {
+    if (attached) {
+      try { await chrome.debugger.sendCommand(debuggee, 'Emulation.clearDeviceMetricsOverride'); }
+      finally {
+        await chrome.debugger.detach(debuggee).catch(() => {});
+        await execute(tab.id, (url, scroll) => {
+          if (location.href === url) window.scrollTo({left:scroll.x, top:scroll.y, behavior:'instant'});
+        }, [original.url, original.scroll]).catch(() => {});
+      }
+    }
+  }
+}
+async function snapshotCurrent(tab, id, debuggee) {
   const currentTab = await chrome.tabs.get(tab.id);
   const [active] = await chrome.tabs.query({active:true,windowId:tab.windowId});
   if (active?.id !== tab.id || currentTab.url !== tab.url || !permittedUrl(currentTab.url))
@@ -94,7 +150,14 @@ async function snapshot(tab, id) {
     const animationCount = await execute(tab.id,pausePageAnimations,[animationId]);
     snapshotProgress(id,'正在截图当前页面状态…');
     capturedAt = new Date().toISOString();
-    screenshot = await chrome.tabs.captureVisibleTab(tab.windowId,{format:'png'});
+    if (debuggee) {
+      const png = await chrome.debugger.sendCommand(debuggee, 'Page.captureScreenshot', {
+        format:'png', fromSurface:true, captureBeyondViewport:true,
+        clip:{x:before.scroll.x, y:before.scroll.y,
+          width:before.viewport.width, height:before.viewport.height, scale:1}
+      });
+      screenshot = 'data:image/png;base64,' + png.data;
+    } else screenshot = await chrome.tabs.captureVisibleTab(tab.windowId,{format:'png'});
     const [afterShot] = await chrome.tabs.query({active:true,windowId:tab.windowId});
     if (afterShot?.id !== tab.id) throw Error('截图时切换了标签页，请回到目标页再次采集。');
     if (animationCount && !await execute(tab.id,pageAnimationsHeld,[animationId]))
@@ -128,7 +191,7 @@ async function snapshot(tab, id) {
 }
 async function captureApi(message) {
   switch (message.operation) {
-    case 'snapshot': return snapshot(message.tab,message.id);
+    case 'snapshot': return snapshot(message.tab,message.id,message.viewport);
     case 'has-origin': return chrome.permissions.contains({origins:[message.origin]});
     case 'download':
       if (!String(message.url).startsWith('blob:'+chrome.runtime.getURL(''))) throw Error('采集包地址无效。');
@@ -200,7 +263,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
             .then(granted=>({granted}),error=>({granted:false,error:error.message}));
         } catch (error) { permission=Promise.resolve({granted:false,error:error.message}); }
         task=(async () => {
-          const state=await runtimeMessage('prepare-capture',{tab:message.tab});
+          const viewport=validateViewport(message.viewport);
+          const state=await runtimeMessage('prepare-capture',{tab:message.tab,viewport});
           permission.then(result=>runtimeMessage('capture-permission',{id:state.id,...result}))
             .catch(()=>{}).finally(()=>{startingCapture=false;});
           return state;

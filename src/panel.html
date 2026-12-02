@@ -1,359 +1,141 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Webpage to Figma</title>
-<style>
-:root {
-  color-scheme: light;
-  --paper: #fff;
-  --ink: #202621;
-  --soft: #59645d;
-  --line: #d5dcd6;
-  --surface: #f3f6f2;
-  --accent: #226748;
-  --hover: #17533a;
-  --accent-text: #fff;
-  --tint: #e4f1e8;
-  --error: #a42c21;
-  --error-fill: #fff3ee;
-  font: 13px/1.5 -apple-system,BlinkMacSystemFont,'Inter','PingFang SC',sans-serif;
-  color: var(--ink);
-  background: var(--paper);
-}
-:root.figma-dark {
-  color-scheme: dark;
-  --paper: #232624;
-  --ink: #f0f4ef;
-  --soft: #b1bbb3;
-  --line: #434b46;
-  --surface: #2b302c;
-  --accent: #9bd9b5;
-  --hover: #b8eaca;
-  --accent-text: #102b1d;
-  --tint: #2e4537;
-  --error: #ffb0a4;
-  --error-fill: #422f2d;
-}
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-}
-svg {
-  display: block;
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex: none;
-}
-.symbols,[hidden] {
-  display: none!important;
-}
-h1,p,form,fieldset {
-  margin: 0;
-}
-button,input {
-  font: inherit;
-  color: inherit;
-}
-button {
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-button:disabled,input:disabled {
-  cursor: default;
-  opacity: .56;
-}
-button:focus-visible,summary:focus-visible,input[type=radio]:focus-visible+span {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-::selection {
-  background: var(--tint);
-  color: var(--ink);
-}
-main {
-  padding: 23px 24px 16px;
-  flex: 1;
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 23px;
-}
-h1 {
-  font-size: 21px;
-  font-weight: 680;
-  letter-spacing: -.035em;
-  line-height: 1.35;
-}
-small { color: var(--soft); }
-.mark {
-  width: 42px;
-  height: 42px;
-  color: var(--ink);
-}
-.mark .layer {
-  fill: var(--tint);
-  stroke: var(--accent);
-}
-.label,legend {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 7px;
-}
-fieldset {
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-legend {
-  padding: 0;
-}
-.url-field {
-  height: 44px;
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0 12px;
-  gap: 9px;
-  background: var(--paper);
-  color: var(--soft);
-}
-.url-field:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.url-field.invalid {
-  border-color: var(--error);
-}
-#url {
-  flex: 1;
-  min-width: 0;
-  outline: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  caret-color: var(--accent);
-  font-size: 14px;
-}
-#url::placeholder {
-  color: var(--soft);
-}
-fieldset {
-  margin-top: 19px;
-}
-.sizes {
-  display: grid;
-  grid-template-columns: repeat(3,1fr);
-  gap: 7px;
-}
-.sizes label {
-  position: relative;
-  cursor: pointer;
-}
-.sizes .content-size { grid-column: 1 / -1; }
-.content-size .size { grid-template-columns: 18px auto; min-height: 34px; }
-.sizes input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.size {
-  padding: 5px 6px;
-  min-height: 46px;
-  display: grid;
-  grid-template-columns: 18px auto;
-  column-gap: 7px;
-  align-content: center;
-  justify-content: center;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  line-height: 1.3;
-}
-.size svg {
-  grid-row: span 2;
-}
-.size b {
-  font-size: 12px;
-  font-weight: 600;
-}
-.size small {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.sizes input:checked+span {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--tint);
-}
-.sizes input:checked+span small {
-  color: var(--accent);
-}
-.sizes label:hover .size {
-  border-color: var(--soft);
-}
-.primary {
-  margin-top: 19px;
-  width: 100%;
-  min-height: 42px;
-  color: var(--accent-text);
-  background: var(--accent);
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 610;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-.primary:hover:enabled {
-  background: var(--hover);
-}
-.primary:active:enabled {
-  transform: translateY(1px);
-}
-.feedback {
-  margin-top: 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.feedback p {
-  white-space: pre-line;
-}
-.feedback[data-state=error] {
-  color: var(--error);
-  background: var(--error-fill);
-  padding: 9px 11px;
-  border-radius: 6px;
-}
-.feedback[data-state=done] {
-  color: var(--accent);
-}
-.feedback summary {
-  cursor: pointer;
-  font-weight: 550;
-}
-.feedback details {
-  color: var(--soft);
-  margin-top: 5px;
-}
-.feedback pre {
-  font: inherit;
-  white-space: pre-wrap;
-  max-height: 80px;
-  overflow: auto;
-  margin: 5px 0;
-}
-footer {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 24px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.file-action {
-  width: auto;
-  flex: 1;
-  justify-content: center;
-  min-height: 45px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  padding: 0;
-  font-weight: 550;
-}
-.file-action:hover:enabled { color: var(--accent); }
-button:disabled:active {
-  transform: none;
-}
-@media(max-width:335px) {
-  main {
-    padding: 18px 15px 14px;
-  }
-  footer {
-    padding: 0 15px;
-  }
-  .size {
-    grid-template-columns: auto;
-  }
-  .size svg {
-    display: none;
-  }
-}
-.source-switch { display:flex; gap:4px; margin-bottom:14px; padding:3px; border-radius:8px; background:var(--surface); }
-.source-switch button { flex:1; padding:6px 8px; border:1px solid transparent; border-radius:6px; color:var(--soft); }
-.source-switch button[aria-pressed=true] { background:var(--paper); color:var(--ink); border-color:var(--line); font-weight:600; }
-.local-actions { display:flex; gap:8px; align-items:center; margin-top:7px; }
-.local-actions button { color:var(--accent); padding:4px 0; font-size:12px; }
-.local-actions button + button { margin-left:6px; }
-#htmlInput,#entrySelect,.custom-fields input { font:inherit; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:7px; padding:8px; }
-#htmlInput,#entrySelect { width:100%; }
-#htmlInput { display:block; min-height:76px; resize:vertical; font:12px/1.45 ui-monospace,monospace; }
-#htmlPane small { display:block; margin:7px 0; }
-.sizes .content-size { grid-column:span 2; }
-.compact-size .size { min-height:34px; grid-template-columns:auto; }
-.custom-fields { display:flex; align-items:center; gap:8px; margin-top:8px; }
-.custom-fields label { display:flex; align-items:center; gap:6px; flex:1; }
-.custom-fields input { width:100%; min-width:0; }
-</style></head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Webpage to Figma</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #fff;
+      --ink: #192820;
+      --soft: #52645a;
+      --line: #cfd8d1;
+      --subtle: #e6ebe7;
+      --surface: #f3f6f3;
+      --tint: #edf5ec;
+      --accent: #206547;
+      --focus: #207650;
+      --action: #185a40;
+      --action-hover: #10482f;
+      --on-action: white;
+      --error: #a43126;
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    :root.figma-dark {
+      color-scheme: dark;
+      --paper: #202622;
+      --ink: #eff4ef;
+      --soft: #b1c1b5;
+      --line: #465249;
+      --subtle: #36423a;
+      --surface: #29332c;
+      --tint: #2e3f31;
+      --accent: #bfe68e;
+      --focus: #c5e9a3;
+      --action: #c8e999;
+      --action-hover: #dcf4b9;
+      --on-action: #183421;
+      --error: #ffaba4;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled, input:disabled { cursor: wait; }
+    button:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--focus); outline-offset: 2px;
+    }
+    .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+    .symbols { position: absolute; width: 0; height: 0; }
+    .header { display: flex; align-items: center; gap: 10px; padding: 21px 20px 16px; }
+    .brand-mark, .brand-mark svg { width: 32px; height: 32px; display: block; }
+    h1 { margin: 0; font-size: 20px; letter-spacing: -.035em; line-height: 1.2; }
+    .tabs { display: flex; margin: 0 20px; border-radius: 9px; padding: 3px; background: var(--surface); }
+    .tabs button { flex: 1; border: 1px solid transparent; background: transparent; color: var(--soft); border-radius: 6px; min-height: 30px; }
+    .tabs button[aria-selected="true"] { background: var(--paper); border-color: var(--line); color: var(--ink); font-weight: 650; }
+    .tabs button:hover:not([aria-selected="true"]) { color: var(--ink); }
+    form { padding: 19px 20px 16px; }
+    .field-label { font-size: 13px; font-weight: 650; }
+    .url-field { display: flex; align-items: center; gap: 9px; margin-top: 7px; padding: 0 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 7px; color: var(--soft); }
+    .url-field:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+    .url-field.invalid { border-color: var(--error); box-shadow: 0 0 0 1px var(--error); }
+    .url-field input { width: 100%; min-width: 0; height: 40px; padding: 0; background: transparent; border: 0; outline: 0; font-size: 14px; color: var(--ink); }
+    input::placeholder { color: var(--soft); }
+    __SIZE_PICKER_CSS__
+    .primary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 42px; border: 0; border-radius: 7px; background: var(--action); color: var(--on-action); font-size: 14px; font-weight: 650; }
+    .primary:hover:enabled { background: var(--action-hover); }
+    .primary:disabled { opacity: .72; }
+    .feedback { margin: 0 20px 16px; font-size: 12px; overflow-wrap: anywhere; }
+    .feedback p { margin: 0; }
+    .feedback[data-state="done"] #status { color: var(--accent); }
+    .feedback[data-state="error"] #status { color: var(--error); }
+    details, .compare-action, #metrics, #diff { margin-top: 8px; }
+    summary { cursor: pointer; color: var(--soft); }
+    pre { white-space: pre-wrap; font: inherit; max-height: 130px; overflow: auto; }
+    .compare-action { padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+    #diff { display: block; max-width: 100%; height: auto; }
+    footer { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-top: 1px solid var(--subtle); padding: 5px 12px; }
+    footer button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 35px; border: 0; border-radius: 5px; background: transparent; font-size: 12px; }
+    footer button:hover { background: var(--surface); }
+    footer .icon { width: 15px; height: 15px; color: var(--soft); }
+    .empty { min-height: 276px; display: grid; place-content: center; justify-items: center; text-align: center; padding: 24px; }
+    .empty .window-icon { width: 52px; height: 44px; color: var(--accent); }
+    .empty h2 { font-size: 15px; font-weight: 600; margin: 14px 0 0; }
+    @media (max-width: 370px) {
+      .header, form { padding-left: 14px; padding-right: 14px; }
+      .tabs { margin-inline: 14px; }
+    }
+  </style>
+</head>
 <body>
-<svg class="symbols" aria-hidden="true"><defs>
-<symbol id="link" viewBox="0 0 24 24"><path d="m10 13 4-4m-2-2 2.3-2.3a4.2 4.2 0 0 1 6 6L17 14m-5 3-2.3 2.3a4.2 4.2 0 0 1-6-6L7 10"/></symbol>
-<symbol id="desktop" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
-<symbol id="tablet" viewBox="0 0 24 24"><rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
-<symbol id="mobile" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18.5h2"/></symbol>
-<symbol id="import" viewBox="0 0 24 24"><path d="M12 3v11m-4-4 4 4 4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
-<symbol id="fit" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><rect x="7" y="8" width="10" height="8" rx="1"/></symbol>
-<symbol id="file-icon" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5m-9 5-2 2 2 2m4-4 2 2-2 2"/></symbol>
-</defs></svg>
-<main>
-<header><svg class="mark" aria-hidden="true" viewBox="0 0 42 42"><path class="layer" d="m7 25 14-6 15 6-15 8z"/><path class="layer" d="m7 30 14 7 15-7" fill="none"/><rect x="5" y="4" width="28" height="20" rx="3" fill="var(--paper)"/><path d="M5 10.5h28m-23-3h.3m3 0h.3"/></svg><h1>网页转设计稿</h1></header>
-<form id="urlForm" novalidate>
-<div class="source-switch" role="group" aria-label="导入来源"><button type="button" id="urlMode" aria-pressed="true">网页链接</button><button type="button" id="htmlMode" aria-pressed="false">本地 HTML</button></div>
-<div id="urlPane"><label class="label" for="url">网页链接</label>
-<div class="url-field" id="urlField"><svg aria-hidden="true"><use href="#link"/></svg><input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://example.com" autofocus></div>
-</div>
-<section id="htmlPane" hidden>
-<div id="pasteArea"><label class="label" for="htmlInput">HTML 源码</label><textarea id="htmlInput" spellcheck="false" placeholder="粘贴 HTML 或选择文件"></textarea></div>
-<div id="entryArea" hidden><label class="label" for="entrySelect">入口文件</label><select id="entrySelect"></select></div>
-<div class="local-actions"><button id="pickHtml" type="button">选择文件</button><button id="pickFolder" type="button">选择文件夹</button><button id="clearHtml" hidden type="button">改用粘贴</button></div>
-<input id="htmlFiles" type="file" accept=".html,.htm,.css,.png,.jpg,.jpeg,.svg,.gif,.webp,.avif,.woff,.woff2,.ttf,.otf" multiple hidden>
-<input id="htmlFolder" type="file" webkitdirectory multiple hidden>
-<small>含本地图片或样式时请选择文件夹。按静态 HTML 导入。</small>
-</section>
-<fieldset id="viewportSizes"><legend>画板尺寸</legend><div class="sizes">
-<label><input type="radio" name="size" value="1440x900" checked><span class="size"><svg aria-hidden="true"><use href="#desktop"/></svg><b>桌面</b><small>1440 × 900</small></span></label>
-<label><input type="radio" name="size" value="768x1024"><span class="size"><svg aria-hidden="true"><use href="#tablet"/></svg><b>平板</b><small>768 × 1024</small></span></label>
-<label><input type="radio" name="size" value="390x844"><span class="size"><svg aria-hidden="true"><use href="#mobile"/></svg><b>手机</b><small>390 × 844</small></span></label>
-<label class="content-size"><input type="radio" name="size" value="content"><span class="size"><svg aria-hidden="true"><use href="#fit"/></svg><b>根据所导入的网页大小自适应</b></span></label>
-<label class="compact-size"><input type="radio" name="size" value="custom"><span class="size"><b>自定义</b></span></label>
-</div><div class="custom-fields" id="customFields" hidden><label>宽<input id="customWidth" type="number" min="320" max="3840" value="1440"></label><label>高<input id="customHeight" type="number" min="240" max="2160" value="900"></label><small>px</small></div></fieldset>
-<button id="submit" class="primary" type="submit"><svg aria-hidden="true"><use href="#import"/></svg><span id="actionText">导入设计稿</span></button>
-</form>
-<div id="feedback" class="feedback" hidden><p role="status" aria-live="polite" id="status"></p><details id="details" hidden><summary id="detailsTitle"></summary><pre id="detailsBody"></pre></details></div>
-</main>
-<footer>
-  <button class="file-action" id="browserCapture" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18m-6 0v11"/></svg>浏览器采集</button>
-  <button class="file-action" id="choose" type="button"><svg aria-hidden="true"><use href="#file-icon"/></svg>打开采集包</button>
-  <input type="file" id="file" accept=".zip,.json,.webfig" hidden>
-</footer>
-<script>__PANEL_JS__</script>
-</body></html>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true"><defs>
+    <symbol id="link-icon" viewBox="0 0 24 24"><path d="m9.5 14.5 5-5m-2.2-2.2 2.1-2.1a4.4 4.4 0 0 1 6.2 6.2l-3.5 3.5m-5.4 1.8-2.1 2.1a4.4 4.4 0 0 1-6.2-6.2L7 9"/></symbol>
+    <symbol id="import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="browser" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20m-6 0v11"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 9V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M2.8 10h18.4L19 19H5z"/></symbol>
+  </defs></svg>
+  <main>
+    <header class="header"><span class="brand-mark" aria-hidden="true">__BRAND_MARK__</span><h1>网页转设计稿</h1></header>
+    <div class="tabs" id="sources" role="tablist" aria-label="导入来源">
+      <button type="button" id="urlMode" role="tab" aria-selected="true" aria-controls="webPanel">网页链接</button>
+      <button type="button" id="softwareMode" role="tab" aria-selected="false" aria-controls="softwarePanel" tabindex="-1">软件界面</button>
+    </div>
+    <section id="webPanel" role="tabpanel" aria-labelledby="urlMode">
+      <form id="urlForm" novalidate>
+        <label class="field-label" for="url">网页地址</label>
+        <div id="urlField" class="url-field">
+          <svg class="icon" aria-hidden="true"><use href="#link-icon"/></svg>
+          <input type="text" inputmode="url" id="url" placeholder="https://example.com" spellcheck="false" autocomplete="off">
+        </div>
+        __SIZE_PICKER__
+        <button id="submit" class="primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#import"/></svg><span id="actionText">导入设计稿</span></button>
+      </form>
+      <div id="feedback" class="feedback" hidden>
+        <p id="status" role="status" aria-live="polite"></p>
+        <details id="details" hidden><summary id="detailsTitle"></summary><pre id="detailsBody"></pre></details>
+        <button id="compare" class="compare-action" type="button" hidden>与原网页截图对比</button>
+        <p id="metrics" role="status" hidden></p>
+        <canvas id="diff" aria-label="与原网页不一致的像素位置" hidden></canvas>
+      </div>
+      <footer>
+        <button id="browserCapture" type="button"><svg class="icon" aria-hidden="true"><use href="#browser"/></svg>浏览器采集</button>
+        <button id="choose" type="button"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>打开采集包</button>
+        <input type="file" id="file" accept=".zip,.json,.webfig" hidden>
+      </footer>
+    </section>
+    <section id="softwarePanel" class="empty" role="tabpanel" tabindex="0" aria-labelledby="softwareMode" hidden>
+      <svg viewBox="0 0 52 44" class="window-icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <rect x="4" y="6" width="43" height="32" rx="4" fill="var(--surface)"/>
+        <path d="M4 15h43"/><circle cx="10" cy="10.7" r="1" fill="currentColor" stroke="none"/>
+        <path d="M12 21h9v11h-9zM26 22h13m-13 5h9" stroke-linecap="round" opacity=".65"/>
+      </svg>
+      <h2>功能暂未开发，敬请期待</h2>
+    </section>
+  </main>
+  <script>__PANEL_JS__</script>
+</body>
+</html>

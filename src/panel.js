@@ -2,9 +2,17 @@ const el = id => document.getElementById(id);
 const rendererToken = '__WEB_TO_FIGMA_RENDERER_TOKEN__';
 const renderer = 'http://localhost:47831';
 let busy = false;
+let referenceBytes = null;
+let sourceViewport = null;
+let comparisonTarget = null;
+let preferencesEdited = false;
 
 function setBusy(value) {
   busy = value;
+  if (value) {
+    referenceBytes = comparisonTarget = null;
+    el('compare').hidden = el('metrics').hidden = el('diff').hidden = true;
+  }
   document.querySelectorAll('button, input, textarea, select').forEach(control => { control.disabled = value; });
   el('actionText').textContent = value ? '正在导入…' : '导入设计稿';
   el('urlForm').setAttribute('aria-busy', String(value));
@@ -89,11 +97,36 @@ function prepareSvgPaints(markup) {
   }
   return changed ? new XMLSerializer().serializeToString(svg.documentElement) : markup;
 }
+async function viewportScrollbars(viewport, gutters, screenshot) {
+  if (!gutters || !screenshot) return [];
+  const {width,height} = viewport;
+  const bitmap = await createImageBitmap(new Blob([screenshot],{type:'image/png'}));
+  const strips = [];
+  try {
+    const scale = bitmap.width / width;
+    if (!(scale > 0 && scale <= 4) || Math.round(height * scale) !== bitmap.height) return [];
+    for (const side of ['right','bottom']) {
+      const size = gutters[side];
+      if (!Number.isInteger(size) || size <= 0 || size > 48 || size >= (side==='right'?width:height)) continue;
+      const rect = side==='right' ? {x:width-size,y:0,width:size,height} : {x:0,y:height-size,width,height:size};
+      const canvas = document.createElement('canvas');
+      const x = Math.round(rect.x*scale), y = Math.round(rect.y*scale);
+      canvas.width=bitmap.width-x; canvas.height=bitmap.height-y;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap,-x,-y);
+      const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if (blob) strips.push({...rect,side,bytes:new Uint8Array(await blob.arrayBuffer())});
+    }
+    return strips;
+  } finally {bitmap.close();}
+}
 async function importDoc(doc, fitContent, screenshot) {
   if (!doc || doc.format !== 'web-to-figma' || doc.version !== 1 || !doc.root || !doc.assets) throw Error('无法识别采集数据，请选择 Webpage to Figma 的采集文件。');
   if (!screenshot && doc.viewportReference) screenshot = await toImageBytes(doc.viewportReference);
   delete doc.viewportReference;
   if (screenshot) await prepareMediaCorners(doc,screenshot);
+  referenceBytes = screenshot || null;
+  sourceViewport = doc.viewport;
   const keys = Object.keys(doc.assets);
   let next = 0, done = 0;
   async function prepareImages() {
@@ -112,14 +145,15 @@ async function importDoc(doc, fitContent, screenshot) {
     if (Array.isArray(layer.children)) for (const child of layer.children) layers.push(child);
   }
   feedback('正在生成可编辑图层…');
-  send({type:'import', doc, fitContent});
+  const scrollbars = fitContent ? [] : await viewportScrollbars(doc.viewport, doc.viewportGutters, screenshot);
+  send({type:'import', doc, fitContent, scrollbars});
 }
-async function capture(endpoint, payload) {
+async function captureUrl(payload) {
   if (!/^[a-f\d]{64}$/i.test(rendererToken)) throw Error('请运行安装包中对应系统的 Install 脚本，然后在 Figma 打开已配对的插件。');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 150000);
   try {
-    const response = await fetch(renderer + endpoint, {
+    const response = await fetch(renderer + '/capture', {
       method:'POST', credentials:'omit', cache:'no-store', signal:controller.signal,
       headers:{'Content-Type':'application/json','X-Web-To-Figma-Token':rendererToken},
       body:JSON.stringify(payload)
@@ -134,94 +168,75 @@ async function capture(endpoint, payload) {
     throw error;
   } finally { clearTimeout(timeout); }
 }
-let localMode = false;
-let selectedFiles = new Map();
-function setSource(local) {
-  localMode = local;
-  el('urlMode').setAttribute('aria-pressed', String(!local));
-  el('htmlMode').setAttribute('aria-pressed', String(local));
-  el('htmlPane').hidden = !local;
-  el('urlPane').hidden = local;
-  feedback();
+function setSource(software) {
+  el('webPanel').hidden = software;
+  el('softwarePanel').hidden = !software;
+  for (const id of ['urlMode', 'softwareMode']) {
+    const selected = (id === 'softwareMode') === software;
+    el(id).setAttribute('aria-selected', String(selected));
+    el(id).tabIndex = selected ? 0 : -1;
+  }
 }
 el('urlMode').onclick = () => setSource(false);
-el('htmlMode').onclick = () => setSource(true);
-el('pickHtml').onclick = () => el('htmlFiles').click();
-el('pickFolder').onclick = () => el('htmlFolder').click();
-const resourceFile = /\.(?:css|png|jpe?g|gif|webp|avif|svg|woff2?|ttf|otf)$/i;
-function selectHtmlFiles(files) {
-  const next = new Map();
-  for (const file of files) {
-    const path = file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
-    if (path.split('/').some(part => part.startsWith('.') || part === 'node_modules')) continue;
-    if (/\.html?$/i.test(path) || resourceFile.test(path)) next.set(path, file);
-  }
-  const entries = [...next.keys()].filter(path => /\.html?$/i.test(path)).sort();
-  if (files.length && !entries.length) {
-    feedback('所选文件中没有 HTML 页面。', 'error');
-    return;
-  }
-  selectedFiles = next;
-  el('entrySelect').replaceChildren(...entries.map(path => new Option(path, path)));
-  const index = entries.find(path => /^index\.html?$/i.test(path));
-  if (index) el('entrySelect').value = index;
-  el('pasteArea').hidden = !!entries.length;
-  el('entryArea').hidden = el('clearHtml').hidden = !entries.length;
-  feedback();
-}
-for (const id of ['htmlFiles','htmlFolder']) el(id).onchange = event => {
-  if (event.target.files.length) selectHtmlFiles([...event.target.files]);
-  event.target.value = '';
+el('softwareMode').onclick = () => setSource(true);
+el('sources').onkeydown = event => {
+  let software;
+  if (event.key === 'Home') software = false;
+  else if (event.key === 'End') software = true;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') software = event.target === el('urlMode');
+  else return;
+  event.preventDefault();
+  setSource(software);
+  el(software ? 'softwareMode' : 'urlMode').focus();
 };
-el('clearHtml').onclick = () => { selectHtmlFiles([]); el('htmlInput').focus(); };
-function assetBase64(file) {
-  return new Promise((resolve,reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]);
-    reader.onerror = () => reject(Error('无法读取资源：' + file.name));
-    reader.readAsDataURL(file);
-  });
+function selectedSize() {
+  return document.querySelector('input[name="size"]:checked').value;
 }
-async function localInput() {
-  const entry = selectedFiles.size ? el('entrySelect').value : 'pasted.html';
-  const file = selectedFiles.get(entry);
-  const assets = Object.create(null);
-  let bytes = file ? file.size : new Blob([el('htmlInput').value]).size;
-  for (const [path, asset] of selectedFiles) if (resourceFile.test(path)) bytes += asset.size;
-  if (bytes > 16 * 1024 * 1024) throw Error('HTML 和所选样式、字体、图片合计最多 16 MiB。');
-  let html = (file ? await file.text() : el('htmlInput').value).trim();
-  // Code-fence recognition adapted from Open HTML to Figma (MIT).
-  if (!file) html = html.replace(/^```(?:html)?[^\S\n]*\r?\n([\s\S]*?)\r?\n?```$/i,'$1').trim();
-  if (!/^</.test(html)) throw Error('请提供 HTML 标记。React / JSX 组件需先导出为 HTML。');
-  for (const [path, asset] of selectedFiles) if (resourceFile.test(path)) assets[path] = await assetBase64(asset);
-  return {entry, html, assets};
+function selectSize(value) {
+  const inputs = Array.from(document.querySelectorAll('input[name="size"]'));
+  const input = inputs.find(item => item.value === value);
+  if (!input) return;
+  input.checked = true;
+  el('customFields').hidden = value !== 'custom';
 }
-el('viewportSizes').onchange = () => {
-  el('customFields').hidden = document.querySelector('input[name=size]:checked').value !== 'custom';
+function savePreferences() {
+  preferencesEdited = true;
+  const p = {size:selectedSize()};
+  const width = el('customWidth').valueAsNumber, height = el('customHeight').valueAsNumber;
+  if (Number.isInteger(width) && width >= 320 && width <= 3840 &&
+      Number.isInteger(height) && height >= 240 && height <= 2160) Object.assign(p,{width,height});
+  else if (p.size === 'custom') return;
+  send({type:'save-preferences', preferences:p});
+}
+el('urlForm').onchange = event => {
+  if (event.target.name === 'size') {
+    selectSize(event.target.value);
+    savePreferences();
+  }
 };
+for (const id of ['customWidth','customHeight']) el(id).onchange = savePreferences;
+window.addEventListener('load', () => send({type:'read-preferences'}));
 el('urlForm').onsubmit = async event => {
   event.preventDefault();
-  if (busy) return;
+  if (busy || el('webPanel').hidden) return;
   let url;
-  if (!localMode) {
-    try { url = normalizeUrl(el('url').value); }
-    catch (error) {
-      el('url').setAttribute('aria-invalid','true');
-      el('urlField').classList.add('invalid');
-      el('url').setAttribute('aria-describedby','status');
-      feedback(error.message,'error');
-      el('url').focus();
-      return;
-    }
+  try { url = normalizeUrl(el('url').value); }
+  catch (error) {
+    el('url').setAttribute('aria-invalid','true');
+    el('urlField').classList.add('invalid');
+    el('url').setAttribute('aria-describedby','status');
+    feedback(error.message,'error');
+    el('url').focus();
+    return;
   }
-  const size = document.querySelector('input[name=size]:checked').value;
+  const size = selectedSize();
   const fitContent = size === 'content';
   let dimensions = size.split('x').map(Number);
   if (fitContent) dimensions = [Math.max(320, Math.min(3840, screen.availWidth || 1440)), Math.max(240, Math.min(2160, screen.availHeight || 900))];
   if (size === 'custom') {
     const inputs = [el('customWidth'),el('customHeight')];
     if (inputs.some(input => !input.value || !input.reportValidity())) {
-      feedback('请输入整数尺寸：宽 320–3840，高 240–2160 px。','error');
+      feedback('宽须为 320–3840，高须为 240–2160，且均为整数。','error');
       return;
     }
     dimensions = inputs.map(input => input.valueAsNumber);
@@ -229,9 +244,8 @@ el('urlForm').onsubmit = async event => {
   const [width,height] = dimensions;
   setBusy(true);
   try {
-    const payload = localMode ? await localInput() : {url};
-    feedback(localMode ? '正在渲染本地 HTML…' : '正在本机 Chrome 中渲染 ' + new URL(url).hostname + '…');
-    await importDoc(await capture(localMode ? '/capture-html' : '/capture', {...payload,width,height}), fitContent);
+    feedback('正在本机 Chrome 中渲染 ' + new URL(url).hostname + '…');
+    await importDoc(await captureUrl({url,width,height}), fitContent);
   } catch (error) { fail(error); }
 };
 function resetUrlFeedback() {
@@ -263,15 +277,64 @@ el('file').onchange = async () => {
   feedback('正在读取采集文件…');
   try {
     const signature=new Uint8Array(await file.slice(0,4).arrayBuffer());
-    if(signature[0]===0x50 && signature[1]===0x4b) {
-      const {doc,reference}=await WebpageArchive.unpack(new Uint8Array(await file.arrayBuffer()));
-      await importDoc(doc,document.querySelector('input[name=size]:checked').value === 'content',reference);
-    } else {
-      await importDoc(JSON.parse(await file.text()), document.querySelector('input[name=size]:checked').value === 'content');
-    }
+    const {doc,reference} = signature[0] === 0x50 && signature[1] === 0x4b
+      ? await WebpageArchive.unpack(new Uint8Array(await file.arrayBuffer()))
+      : {doc:JSON.parse(await file.text())};
+    const mode = doc?.captureState?.frameMode;
+    const fitContent = mode === 'content' || (mode !== 'viewport' && selectedSize() === 'content');
+    await importDoc(doc,fitContent,reference);
   }
   catch (error) { fail(error instanceof SyntaxError ? Error('文件内容不是有效的 JSON，请重新选择采集文件。') : error); }
 };
+el('compare').onclick = () => {
+  const t = comparisonTarget;
+  if (!t || !referenceBytes) return;
+  el('metrics').hidden = false;
+  el('diff').hidden = true;
+  if (referenceBytes.length < 24) { el('metrics').textContent = '参考 PNG 不完整。'; return; }
+  const header = new DataView(referenceBytes.buffer,referenceBytes.byteOffset,referenceBytes.byteLength);
+  const width = header.getUint32(16), height = header.getUint32(20);
+  const scale = width / t.width;
+  if (Math.round(scale * t.height) !== height || !t.sameViewport || width * height > 16000000) {
+    el('metrics').textContent = '请使用采集时的视口尺寸对比，截图上限为 1600 万像素。';
+    return;
+  }
+  el('compare').disabled = true;
+  el('metrics').textContent = '正在对比画板与参考截图…';
+  send({type:'compare-output',nodeId:t.id,width,height,scale});
+};
+async function showPixelDifference(reference, output, target) {
+  async function read(bytes) {
+    const bitmap = await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d',{willReadFrequently:true});
+      ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(bitmap,0,0);
+      return ctx.getImageData(0,0,canvas.width,canvas.height);
+    } finally { bitmap.close(); }
+  }
+  const a = await read(reference), b = await read(output);
+  if (target !== comparisonTarget) return;
+  if (a.width !== b.width || a.height !== b.height) throw Error('导出与参考截图尺寸不同。');
+  const diff = el('diff');
+  diff.width=a.width; diff.height=a.height;
+  const ctx=diff.getContext('2d'), heat=ctx.createImageData(a.width,a.height);
+  let mismatch=0;
+  for (let i=0;i<a.data.length;i+=4) {
+    let delta=0;
+    for (let c=0;c<3;c++) delta=Math.max(delta,Math.abs(a.data[i+c]-b.data[i+c]));
+    if (delta) mismatch++;
+    heat.data[i]=delta?Math.min(255,86+delta*3):18;
+    heat.data[i+1]=delta?Math.min(245,96+delta):29;
+    heat.data[i+2]=delta?75:24;
+    heat.data[i+3]=255;
+  }
+  ctx.putImageData(heat,0,0);
+  diff.hidden=false;
+  el('metrics').textContent='RGB 一致率 '+(100*(1-mismatch/(a.width*a.height))).toFixed(4)+'% · '+
+    mismatch.toLocaleString()+' 个差异像素（亮色）';
+}
 function chooseInkPlacement(rgba, stride, sample, variants) {
   const reference = atob(sample.pixels);
   if (reference.length !== 3 * sample.width * sample.height) return 0;
@@ -297,6 +360,7 @@ function inkVariantMetrics(rgba, stride, sample, variant, reference, from, until
     let offset = ((top + y) * stride + left + from) * 4;
     let ref = (y * sample.width + from) * 3;
     for (let x = from; x < until; x++, offset += 4) {
+      if (sample.mask && sample.mask[y * sample.width + x] !== '1') { ref += 3; continue; }
       const delta = Math.abs(rgba[offset] - reference.charCodeAt(ref++)) +
         Math.abs(rgba[offset+1] - reference.charCodeAt(ref++)) +
         Math.abs(rgba[offset+2] - reference.charCodeAt(ref++));
@@ -395,6 +459,24 @@ async function scoreInkSheet(message) {
 window.addEventListener('message', async event => {
   if (!event.data || !event.data.pluginMessage) return;
   const message = event.data.pluginMessage;
+  if (message.type === 'preferences') {
+    const p = message.preferences;
+    if (!p || busy || preferencesEdited) return;
+    selectSize(p.size);
+    if (Number.isInteger(p.width) && p.width >= 320 && p.width <= 3840) el('customWidth').value = p.width;
+    if (Number.isInteger(p.height) && p.height >= 240 && p.height <= 2160) el('customHeight').value = p.height;
+    return;
+  }
+  if (message.type === 'pixel-output') {
+    const target = comparisonTarget;
+    if (!target || message.nodeId !== target.id) return;
+    try {
+      if (message.error) throw Error(message.error);
+      await showPixelDifference(referenceBytes, message.png, target);
+    } catch (err) { if (target === comparisonTarget) el('metrics').textContent = String(err.message || err); }
+    finally { if (target === comparisonTarget) el('compare').disabled = false; }
+    return;
+  }
   if (message.type === 'compare-ink') {
     let choices = null;
     try { choices = await scoreInkSheet(message); }
@@ -405,6 +487,11 @@ window.addEventListener('message', async event => {
   if (!['error','done','progress'].includes(message.type)) return;
   feedback(message.message, message.type, message.details || []);
   if (message.type !== 'progress') setBusy(false);
+  if (message.type === 'done' && referenceBytes) {
+    comparisonTarget = {id:message.nodeId, width:message.width, height:message.height,
+      sameViewport:sourceViewport && sourceViewport.width === message.width && sourceViewport.height === message.height};
+    el('compare').hidden = false;
+  }
 });
 
 let lastHeight = 0;

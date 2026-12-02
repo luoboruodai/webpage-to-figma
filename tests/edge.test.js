@@ -283,3 +283,98 @@ test('rejects width growth and existing per-character tracking', async () => {
   assert.equal(line.node.rangeSpacing.length,0);
   assert.equal(tracked.node.rangeSpacing.length,0);
 });
+
+test('calibrates the native shadow radius only after a strict masked improvement',async()=>{
+  const effect={type:'DROP_SHADOW',radius:10,color:{r:0,g:0,b:0,a:.1}};
+  const node={effects:[effect]};
+  const line={node,wrapped:false,sample:{},scoreContext:{mode:'metrics',mask:'1100'}};
+  const measure=async(root,lines,count,score,prepare,accept)=>{
+    assert.equal(count,13);
+    assert.equal(lines[0].scoreContext.mask,'1100');
+    const copy={effects:[effect]};prepare(copy,line,1);
+    assert.equal(copy.effects[0].radius,8);
+    assert.equal(effect.radius,10);
+    const values=Array.from({length:count},()=>({mismatch:100,error:1000}));
+    values[1]={mismatch:80,error:900};
+    values[7]={mismatch:79,error:1100};
+    accept(line,{metrics:values});
+  };
+  const calibrate=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/edge.js'),'utf8')+'\ncalibrateNativeShadows',{measureInkVariants:measure});
+  await calibrate({},[line],()=>{});
+  assert.equal(node.effects[0].radius,8);
+  assert.equal(node.effects[0].color.a,.1);
+});
+
+test('calibrates all wrapped shadow layers and preserves the editable content object',async()=>{
+  const text={type:'TEXT',characters:'Editable title'};
+  const layer=()=>({opacity:.1,children:[{effects:[{type:'DROP_SHADOW',radius:10,color:{r:0,g:0,b:0,a:1}}]}]});
+  const node={children:[layer(),layer(),text]},line={node,wrapped:true,sample:{}};
+  const measure=async(root,lines,count,score,prepare,accept)=>{
+    const values=Array.from({length:count},()=>({mismatch:100,error:1000}));
+    values[9]={mismatch:90,error:900};accept(line,{metrics:values});
+  };
+  const calibrate=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/edge.js'),'utf8')+'\ncalibrateNativeShadows',{measureInkVariants:measure});
+  await calibrate({},[line],()=>{});
+  assert.equal(node.children.at(-1),text);
+  for(const shadow of node.children.slice(0,-1)) {
+    assert.ok(Math.abs(shadow.opacity-.09)<1e-12);
+    assert.equal(shadow.children[0].effects[0].radius,9);
+    assert.equal(shadow.children[0].effects[0].color.a,1);
+  }
+});
+
+test('fine text calibration keeps font and characters while accepting a bounded native position gain',async()=>{
+  const line=innerInkLine();Object.assign(line.node,{x:12,y:13,fontSize:14});
+  const family=line.node.fontName,characters=line.node.characters;
+  const measure=async(root,lines,count,score,prepare,accept)=>{
+    assert.equal(count,25);
+    const copy={...line.node,effects:[],fills:line.node.fills};prepare(copy,line,1);
+    assert.equal(copy.x,12-1/32);
+    const values=Array.from({length:count},()=>({mismatch:100,error:1000}));
+    values[1]={mismatch:90,error:900};values[2]={mismatch:80,error:1100};
+    accept(lines[0],{metrics:values});
+  };
+  const calibrate=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/edge.js'),'utf8')+'\ncalibrateFineTextInk',
+    {measureInkVariants:measure,canMeasureInk:()=>true});
+  await calibrate({},[line],()=>{});
+  assert.equal(line.node.x,12-1/32);assert.equal(line.node.y,13);
+  assert.equal(line.node.fontName,family);assert.equal(line.node.characters,characters);assert.equal(line.node.fontSize,14);
+});
+
+test('fine native tone changes remain bounded and update matching foreground effects only',()=>{
+  const apply=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/edge.js'),'utf8')+'\napplyFineInkVariant');
+  const node={opacity:.999,fills:[{type:'SOLID',color:{r:0,g:.5,b:1},opacity:1}],effects:[
+    {type:'DROP_SHADOW',color:{r:0,g:.5,b:1,a:.125}},
+    {type:'INNER_SHADOW',color:{r:1,g:1,b:1,a:.25}}]};
+  apply(node,16);assert.equal(node.opacity,1);
+  apply(node,17);assert.equal(node.fills[0].color.r,0);
+  assert.ok(Math.abs(node.fills[0].color.g-(.5-1/255))<1e-12);
+  assert.equal(node.effects[0].color.g,node.fills[0].color.g);
+  assert.equal(node.effects[1].color.g,1);
+});
+
+test('fine calibration caps additional 1x sampling work for large pages',async()=>{
+  const line=innerInkLine();line.sample={width:384,height:64};
+  let selected=0;
+  const measure=async(root,lines)=>{selected=lines.length};
+  const calibrate=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/edge.js'),'utf8')+'\ncalibrateFineTextInk',
+    {measureInkVariants:measure,canMeasureInk:()=>true});
+  await calibrate({},Array.from({length:80},()=>line),()=>{});
+  assert.equal(selected,Math.floor(4*1024*1024/(384*64*25)));
+});
+
+test('native gradient correction preserves editable stop positions and only accepts lower measured error',()=>{
+  const helpers=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/edge.js'),'utf8')+'\n({adjustGradient,acceptMeasuredPaint})');
+  const fill={type:'GRADIENT_LINEAR',gradientTransform:[[1,0,0],[0,1,0]],gradientStops:[{position:.25,color:{r:0,g:.5,b:1,a:.9}}]};
+  const node={fills:[fill]};
+  const update=(copy,_,index)=>helpers.adjustGradient(copy,index);
+  helpers.acceptMeasuredPaint({node},{metrics:[{mismatch:10,error:36},{mismatch:7,error:42}]},2,update);
+  assert.equal(node.fills[0],fill);
+  helpers.acceptMeasuredPaint({node},{metrics:[{mismatch:10,error:36},{mismatch:9,error:33}]},2,update);
+  const corrected=node.fills[0].gradientStops[0];
+  assert.equal(corrected.position,.25);
+  assert.equal(corrected.color.g,.5+.125/255);
+  assert.equal(corrected.color.a,.9);
+  assert.equal(corrected.color.b,1);
+  assert.deepEqual(node.fills[0].gradientTransform,fill.gradientTransform);
+});

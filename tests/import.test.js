@@ -580,7 +580,7 @@ test('uses sampled native text positions, then removes the measurement layers ev
         if(fails) throw Error('Image decoder unavailable');
         return [3];
       });
-    assert.equal(calls,fails ? 1 : 2);
+    assert.equal(calls,fails ? 1 : 3);
     assert.equal(result.root.children.length,1);
     const final = result.root.children[0].children[0].children[0];
     assert.equal(final.type,'TEXT');

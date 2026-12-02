@@ -17,7 +17,21 @@ archive_script = (src / "vendor/fflate-0.8.2.js").read_text(encoding='utf-8') + 
 (extension / "fflate-LICENSE").write_bytes((src / "vendor/fflate-LICENSE").read_bytes())
 (extension / "open-htmltofigma-LICENSE").write_bytes((src / "vendor/open-htmltofigma-LICENSE").read_bytes())
 panel_script = "\n".join([archive_script, (src / "media-corners.js").read_text(encoding='utf-8'), (src / "panel.js").read_text(encoding='utf-8')])
-panel = (src / "panel.html").read_text(encoding='utf-8').replace("__PANEL_JS__", panel_script)
+
+
+def render_panel(name, default_size):
+    picker = (src / "size-picker.html").read_text(encoding='utf-8').strip()
+    value = f'value="{default_size}"'
+    picker = picker.replace(value, value + " checked", 1)
+    template = (src / name).read_text(encoding='utf-8')
+    return template.replace("__SIZE_PICKER__", picker).replace(
+        "__SIZE_PICKER_CSS__", (src / "size-picker.css").read_text(encoding='utf-8').strip())
+
+
+(extension / "panel.html").write_bytes(render_panel("browser-panel.html", "content").encode("utf-8"))
+panel = render_panel("panel.html", "1440x900")
+panel = panel.replace("__BRAND_MARK__", (src / "brand-mark.svg").read_text(encoding='utf-8').strip())
+panel = panel.replace("__PANEL_JS__", panel_script)
 (project / "ui.html").write_bytes(panel.encode("utf-8"))
 script = (src / "capture.js").read_text(encoding='utf-8')
 bookmark = "javascript:" + quote("void " + script[script.index("(async function"):], safe="()!~*'-._")
@@ -30,7 +44,7 @@ guide = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="v
 if "--plugins-only" in sys.argv[1:]:
     print("Built the Figma plugin and Chrome extension.")
     sys.exit(0)
-members = ["examples/field-notes/index.html", "examples/field-notes/theme.css", "Install-macOS.command", "Install-Windows.cmd", "manifest.json", "code.js", "网页采集.html", "使用说明.md", "src/capture.js"]
+members = ["examples/field-notes.webfig.zip", "examples/field-notes/index.html", "examples/field-notes/theme.css", "Install-macOS.command", "Install-Windows.cmd", "manifest.json", "code.js", "网页采集.html", "使用说明.md", "src/capture.js"]
 members.extend("renderer/" + name for name in ("install.command", "install.py", "setup.py", "server.py", "login.command"))
 members.extend("browser-extension/" + name for name in
                ("manifest.json", "background.js", "bridge.js", "panel.html", "panel.css", "panel.js",

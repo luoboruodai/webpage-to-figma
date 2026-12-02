@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Webpage to Figma">
+  <rect width="32" height="32" rx="7" fill="#124a3b"/>
+  <rect x="6" y="7" width="20" height="17" rx="2.5" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+  <path d="M7 12h18M10 18h8" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="20" y="20" width="8" height="8" rx="2" fill="#124a3b"/>
+  <rect x="22" y="22" width="4" height="4" rx="0.7" fill="#d8ef82"/>
+</svg>

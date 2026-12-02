@@ -48,8 +48,8 @@ To remove automatic startup, unload and remove `~/Library/LaunchAgents/com.webpa
 要取消自动启动，macOS 请卸载并移除 `~/Library/LaunchAgents/com.webpagetofigma.renderer.plist`。Windows 请移除当前用户启动文件夹中的 `WebpageToFigma.vbs`。保留安装目录可保留登录资料，需要删除时先保存所需数据。Chrome 和 Figma 中的开发插件可分别移除。
 
 
-## Local HTML / 本地 HTML
+## Legacy HTML API / 旧版 HTML 接口
 
-The paired Figma panel sends HTML and the selected relative assets to `POST /capture-html`. A temporary Chrome profile lays out the static document using those files. Page scripts and external network assets are disabled. Use the Chrome capture popup when the design depends on live application state.
+`POST /capture-html` remains available to older clients. A temporary Chrome profile lays out the submitted static document and relative assets; page scripts and external network assets are disabled. The 1.4.0 Figma panel has no HTML mode. Use the Chrome capture popup when the design depends on live application state.
 
-Figma 面板将源码与选中的相对路径资源发送给已配对的本机接口 `POST /capture-html`。渲染器在临时 Chrome 配置中布局静态文档。页面依赖脚本或联网资源时，可以在浏览器中打开页面，再用扩展采集运行后的状态。
+本机接口 `POST /capture-html` 仍供旧客户端使用。渲染器在临时 Chrome 配置中布局提交的静态文档及相对路径资源，并禁用页面脚本和外部网络资源。1.4.0 Figma 面板没有 HTML 模式。页面依赖运行后的状态时，请在浏览器中打开页面，再用扩展采集。

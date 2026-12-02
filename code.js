@@ -137,7 +137,7 @@ var inkOffsets = [
 
 function canMeasureInk(node, root, sample) {
   if (!(sample && [sample.left, sample.top, sample.width, sample.height].every(Number.isInteger) &&
-    sample.width > 0 && sample.width <= 384 && sample.height > 0 && sample.height <= 64 &&
+    sample.width > 0 && sample.width <= 640 && sample.height > 0 && sample.height <= 96 &&
     Array.isArray(sample.background) && sample.background.length === 3 &&
     sample.background.every(function (v) { return Number.isInteger(v) && v >= 0 && v <= 255; }) &&
     typeof sample.pixels === 'string' && sample.pixels.length === sample.width * sample.height * 4)) return false;
@@ -473,6 +473,179 @@ async function calibrateInnerInkEdges(root, lines, score) {
     });
 }
 
+var nativeShadowVariants = [
+  [1,1],[.8,1],[.9,1],[1.1,1],[1.2,1],
+  [1,.8],[1,.9],[1,1.1],[1,1.2],
+  [.9,.9],[.9,1.1],[1.1,.9],[1.1,1.1]
+];
+
+function applyNativeShadowVariant(node, wrapped, variant) {
+  var factor=nativeShadowVariants[variant];
+  if (!variant || !factor) return;
+  if (wrapped) {
+    var layers=node.children.slice(0,-1);
+    if (!layers.length || !layers.every(function(layer) {
+      var shape=layer.children[0];
+      return shape && Array.isArray(shape.effects) && shape.effects.length===1 && shape.effects[0].type==='DROP_SHADOW';
+    })) return;
+    for (var layer of layers) {
+      var shape=layer.children[0];
+      layer.opacity=Math.min(1,layer.opacity*factor[1]);
+      shape.effects=[Object.assign({},shape.effects[0],{radius:shape.effects[0].radius*factor[0]})];
+    }
+  } else {
+    node.effects=node.effects.map(function (effect) {
+      return effect.type==='DROP_SHADOW' ? Object.assign({},effect,{radius:effect.radius*factor[0],
+        color:Object.assign({},effect.color,{a:Math.min(1,effect.color.a*factor[1])})}) : effect;
+    });
+  }
+}
+
+async function calibrateNativeShadows(root, shapes, score) {
+  if (!shapes.length) return;
+  await measureInkVariants(root,shapes,nativeShadowVariants.length,score,
+    function(copy,line,variant) { applyNativeShadowVariant(copy,line.wrapped,variant); },
+    function(line,result) {
+      var values=result && result.metrics;
+      if (!Array.isArray(values) || values.length!==nativeShadowVariants.length) return;
+      var base=values[0],best=0;
+      if (!base || !Number.isFinite(base.mismatch) || !Number.isFinite(base.error)) return;
+      for (var i=1;i<values.length;i++) {
+        var value=values[i];
+        if (!value || !Number.isFinite(value.mismatch) || !Number.isFinite(value.error) ||
+            value.mismatch>=base.mismatch || value.error>base.error) continue;
+        if (!best || value.mismatch<values[best].mismatch ||
+            value.mismatch===values[best].mismatch && value.error<values[best].error) best=i;
+      }
+      if (best) applyNativeShadowVariant(line.node,line.wrapped,best);
+    });
+}
+
+var fineInkVariants = [
+  {x:0,y:0},{x:-1/32,y:0},{x:1/32,y:0},{x:0,y:-1/32},{x:0,y:1/32},
+  {x:-3/32,y:0},{x:3/32,y:0},{x:0,y:-3/32},{x:0,y:3/32},
+  {x:-1/32,y:-1/32},{x:1/32,y:-1/32},{x:-1/32,y:1/32},{x:1/32,y:1/32},
+  {alpha:-2/255},{alpha:-1/255},{alpha:1/255},{alpha:2/255},
+  {color:-1/255},{color:1/255},
+  {stroke:1/8,opacity:1/4},{stroke:1/8,opacity:1/2},{stroke:1/8,opacity:1},
+  {stroke:1/4,opacity:1/2},{stroke:1/4,opacity:1},{stroke:1/2,opacity:1/2}
+];
+
+function applyFineInkVariant(node, variant) {
+  var change=fineInkVariants[variant];
+  if (!variant || !change) return;
+  if (change.stroke) {
+    var paint=node.fills[0];
+    node.strokeAlign='CENTER';
+    node.strokeWeight=change.stroke;
+    node.strokes=[Object.assign({},paint,{opacity:(paint.opacity == null ? 1 : paint.opacity)*change.opacity})];
+  } else if (change.alpha) node.opacity=Math.max(0,Math.min(1,node.opacity+change.alpha));
+  else if (change.color) {
+    var fill=node.fills[0],old=fill.color;
+    var color={r:Math.max(0,Math.min(1,old.r+change.color)),g:Math.max(0,Math.min(1,old.g+change.color)),b:Math.max(0,Math.min(1,old.b+change.color))};
+    node.fills=[Object.assign({},fill,{color:color})];
+    node.effects=node.effects.map(function(effect) {
+      if (effect.type!=='DROP_SHADOW' || !effect.color || effect.color.r!==old.r || effect.color.g!==old.g || effect.color.b!==old.b) return effect;
+      return Object.assign({},effect,{color:Object.assign({},effect.color,color)});
+    });
+  } else {node.x+=change.x;node.y+=change.y;}
+}
+
+async function calibrateFineTextInk(root, lines, score) {
+  var pixelWork=0;
+  var eligible=lines.filter(function(line) {
+    var node=line.node;
+    var valid=node && node.type==='TEXT' && node.strokes.length===0 && Array.isArray(node.fills) && node.fills.length===1 &&
+      node.fills[0].type==='SOLID' && node.fills[0].visible!==false && Array.isArray(node.effects) && canMeasureInk(node,root,line.sample);
+    var work=valid ? line.sample.width*line.sample.height*fineInkVariants.length : 0;
+    if (!valid || pixelWork+work>4*1024*1024) return false;
+    pixelWork+=work;return true;
+  }).map(function(line){return {node:line.node,sample:line.sample,scoreContext:{mode:'metrics'}};});
+  await measureInkVariants(root,eligible,fineInkVariants.length,score,
+    function(copy,line,variant){applyFineInkVariant(copy,variant);},
+    function(line,result) {
+      var metrics=result && result.metrics;
+      if (!Array.isArray(metrics) || metrics.length!==fineInkVariants.length) return;
+      var base=metrics[0],best=0;
+      if (!base || !Number.isFinite(base.mismatch) || !Number.isFinite(base.error)) return;
+      for(var i=1;i<metrics.length;i++) {
+        var value=metrics[i];
+        if (!value || !Number.isFinite(value.mismatch) || !Number.isFinite(value.error) ||
+            value.mismatch>=base.mismatch || value.error>base.error) continue;
+        if (!best || value.mismatch<metrics[best].mismatch || value.mismatch===metrics[best].mismatch && value.error<metrics[best].error) best=i;
+      }
+      if(best)applyFineInkVariant(line.node,best);
+    });
+}
+
+var iconOffsets = [
+  [0,0],[-.125,0],[.125,0],[0,-.125],[0,.125],[-.25,0],[.25,0],[0,-.25],[0,.25],
+  [-.5,0],[.5,0],[0,-.5],[0,.5],[-.25,-.25],[-.25,.25],[.25,-.25],[.25,.25]
+];
+var nativeGradientSteps = [0,.125,-.125,.25,-.25,.375,-.375,.5,-.5];
+
+function adjustGradient(node, variant) {
+  if (!variant) return;
+  var step = nativeGradientSteps[variant] / 255;
+  function adjust(value) { return Math.min(1, Math.max(0,value+step)); }
+  node.fills = node.fills.map(function(paint) {
+    if (paint.type !== 'GRADIENT_LINEAR') return paint;
+    return Object.assign({},paint,{gradientStops:paint.gradientStops.map(function(stop) {
+      var c = stop.color;
+      return Object.assign({},stop,{color:{r:adjust(c.r),g:adjust(c.g),b:adjust(c.b),a:c.a}});
+    })});
+  });
+}
+
+function acceptMeasuredPaint(item,result,variants,apply) {
+  var values = result && result.metrics;
+  if (!Array.isArray(values) || values.length !== variants || !values[0]) return;
+  var best = 0, base = values[0];
+  for (var i=1; i<values.length; i++) {
+    var m=values[i];
+    if (m && m.error <= base.error && m.mismatch < base.mismatch &&
+        (m.mismatch < values[best].mismatch || m.mismatch === values[best].mismatch && m.error < values[best].error)) best = i;
+  }
+  if (best) apply(item.node,item,best);
+}
+async function calibratePaint(root, items, score, gradient) {
+  if (!items.length) return;
+  function apply(node, item, index) {
+    if (gradient) adjustGradient(node,index);
+    else { node.x += iconOffsets[index][0]; node.y += iconOffsets[index][1]; }
+  }
+  var variants = gradient ? nativeGradientSteps.length : iconOffsets.length;
+  await measureInkVariants(root,items,variants,score,apply,function(item,result) {
+    acceptMeasuredPaint(item,result,variants,apply);
+  });
+}
+
+var shadowRefinements = [
+  [0,0,0,0],[.5,0,0,0],[-.5,0,0,0],[1,0,0,0],[-1,0,0,0],
+  [0,.25,0,0],[0,-.25,0,0],[0,.5,0,0],[0,-.5,0,0],
+  [0,0,1/255,0],[0,0,-1/255,0],[0,0,0,.25],[0,0,0,-.25]
+];
+function refineShadow(copy,line,index) {
+  if (!index) return;
+  var delta=shadowRefinements[index];
+  function adjust(effect,wrapped) {
+    if (effect.type!=='DROP_SHADOW') return effect;
+    var result=Object.assign({},effect,{
+      radius:Math.max(0,effect.radius+delta[0]),spread:effect.spread+delta[3],
+      offset:{x:effect.offset.x,y:effect.offset.y+delta[1]}
+    });
+    if (!wrapped) result.color=Object.assign({},effect.color,{a:Math.max(0,Math.min(1,effect.color.a+delta[2]))});
+    return result;
+  }
+  if (line.wrapped) {
+    for (var layer of copy.children.slice(0,-1)) {
+      var shape=layer.children[0];
+      shape.effects=shape.effects.map(function(e){return adjust(e,true);});
+      layer.opacity=Math.max(0,Math.min(1,layer.opacity+delta[2]));
+    }
+  } else copy.effects=copy.effects.map(function(e){return adjust(e,false);});
+}
+
 
 function alignTextInk(node, spec) {
   if (!Number.isFinite(spec.inkAscent) || !Number.isFinite(spec.inkDescent)) return;
@@ -499,6 +672,12 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
   var loadedFonts = new Set();
   var baselineCache = new Map();
   var sampledLines = [];
+  var sampledShapes = [];
+  var icons = [], gradients = [];
+  var gradientSamplePixels = 0, sampledVectorNodes = 0;
+  var savedScroll = doc.captureState && doc.captureState.scroll || doc.viewport && doc.viewport.scroll || {};
+  var inCaptureCoordinates = !fitContent || (!number(savedScroll.x,0) && !number(savedScroll.y,0));
+  var shadowPixelWork = 0, shadowNodeWork = 0;
 
   function number(value, fallback) {
     var n = Number(value);
@@ -1101,7 +1280,26 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
           spec.radii.length === 4 && Number.isFinite(spec.strokeWidth) && spec.strokeWidth > 0) {
         clipSampledImage(node, spec, node.children[0]);
       }
+      var wrappedShadow=outerFrame!==node;
       node = outerFrame === node ? phaseBorder(node, spec, parent) : outerFrame;
+      var sample=spec.shapeSample;
+      if (scoreInk && sampledShapes.length<8 && sample &&
+          [sample.left,sample.top,sample.width,sample.height].every(Number.isInteger) &&
+          sample.width>=16 && sample.width<=2048 && sample.height>=16 && sample.height<=768 &&
+          sample.width*sample.height<=512*1024 && Number.isInteger(sample.sourceNodes) && sample.sourceNodes>0 && sample.sourceNodes<=128 &&
+          shadowPixelWork+sample.width*sample.height*nativeShadowVariants.length<=4*1024*1024 &&
+          shadowNodeWork+sample.sourceNodes*nativeShadowVariants.length<=2048 &&
+          typeof sample.pixels==='string' && sample.pixels.length===sample.width*sample.height*4 &&
+          typeof sample.mask==='string' && sample.mask.length===sample.width*sample.height && /^[01]+$/.test(sample.mask) &&
+          Array.isArray(sample.background) && sample.background.length===3 &&
+          sample.background.every(function(value){return Number.isInteger(value)&&value>=0&&value<=255;}) &&
+          node.absoluteTransform && Math.abs(node.absoluteTransform[0][0]-1)<1e-6 && Math.abs(node.absoluteTransform[0][1])<1e-6 &&
+          Math.abs(node.absoluteTransform[1][0])<1e-6 && Math.abs(node.absoluteTransform[1][1]-1)<1e-6) {
+        shadowPixelWork+=sample.width*sample.height*nativeShadowVariants.length;
+        shadowNodeWork+=sample.sourceNodes*nativeShadowVariants.length;
+        sampledShapes.push({node:node,sample:sample,wrapped:wrappedShadow,
+          scoreContext:{mode:'metrics',mask:sample.mask}});
+      }
       if (spec.captureCorners) node = attachMediaCorners(node,spec,parent);
     } else if (spec.kind === 'text') {
       var lines = Array.isArray(spec.textLines) ? spec.textLines : [];
@@ -1141,6 +1339,25 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
         }
       }
     } else throw new Error('Unsupported capture node kind: ' + spec.kind);
+    var ref = spec.paintSample;
+    if (scoreInk && inCaptureCoordinates && ref && (spec.kind === 'svg' || spec.kind === 'frame' && spec.backgroundGradients) &&
+        [ref.left,ref.top,ref.width,ref.height].every(Number.isInteger) && ref.width > 0 && ref.height > 0 &&
+        Array.isArray(ref.background) && ref.background.length === 3 && ref.background.every(function(c){return Number.isInteger(c) && c>=0 && c<=255;}) &&
+        typeof ref.pixels === 'string' && ref.pixels.length === ref.width*ref.height*4) {
+      var trial = {node:node,sample:ref,scoreContext:{mode:'metrics'}};
+      if (spec.kind === 'svg' && ref.width <= 68 && ref.height <= 68 && icons.length < 40 && canMeasureInk(node,root,ref)) {
+        var parts = node.findAllWithCriteria({types:['VECTOR','FRAME','GROUP','BOOLEAN_OPERATION','RECTANGLE','ELLIPSE','TEXT','LINE','POLYGON','STAR']}).length + 1;
+        if (parts <= 80 && sampledVectorNodes + parts <= 240) {
+          sampledVectorNodes += parts;
+          icons.push(trial);
+        }
+      }
+      else if (spec.kind === 'frame' && ref.width <= 1000 && ref.height <= 480 &&
+               gradientSamplePixels + ref.width*ref.height <= 200000 && node.findAll(function(){return true;}).length <= 80) {
+        gradientSamplePixels += ref.width*ref.height;
+        gradients.push(trial);
+      }
+    }
     count++;
     if (typeof progress === 'function') progress('已生成 ' + count + ' 个图层…');
     return node;
@@ -1179,7 +1396,6 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     root.appendChild(content);
     content.name = 'Full page content';
     content.resize(contentWidth, contentHeight);
-    var savedScroll = doc.captureState && doc.captureState.scroll || doc.viewport && doc.viewport.scroll || {};
     content.x = fitContent ? 0 : -number(savedScroll.x,0);
     content.y = fitContent ? 0 : -number(savedScroll.y,0);
     content.fills = first.backgroundGradients ? backgroundPaint(first) : [];
@@ -1187,14 +1403,31 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
     if (Array.isArray(first.children)) {
       for (var j = 0; j < first.children.length; j++) await make(first.children[j], content);
     }
+    if (sampledShapes.length) {
+      if (progress) progress('正在校准原生阴影…');
+      try {
+        await calibrateNativeShadows(root,sampledShapes,scoreInk);
+        await measureInkVariants(root,sampledShapes,shadowRefinements.length,scoreInk,refineShadow,
+          function(item,result){acceptMeasuredPaint(item,result,shadowRefinements.length,refineShadow);});
+      }
+      catch (_) { warnings.push('部分阴影使用了网页声明的原生效果。'); }
+    }
     if (sampledLines.length) {
       if (progress) progress('正在对齐网页文字…');
       try {
         await calibrateTextInk(root, sampledLines, scoreInk);
         await calibrateInkEdges(root, sampledLines, scoreInk);
         await calibrateInnerInkEdges(root, sampledLines, scoreInk);
+        await calibrateFineTextInk(root, sampledLines, scoreInk);
       }
       catch (_) { warnings.push('部分文字使用了浏览器测得的基线位置。'); }
+    }
+    if (icons.length || gradients.length) {
+      if (progress) progress('正在核对图标和渐变…');
+      try {
+        await calibratePaint(root,icons,scoreInk,false);
+        await calibratePaint(root,gradients,scoreInk,true);
+      } catch (_) { warnings.push('部分图标或渐变使用了网页原始样式。'); }
     }
     figma.currentPage.selection = [root];
     figma.viewport.scrollAndZoomIntoView([root]);
@@ -1208,8 +1441,9 @@ async function importWebCapture(doc, resolveFont, progress, fitContent, scoreInk
 }
 
 
-figma.showUI(__html__, { width: 400, height: 420, themeColors: true, title: "Webpage to Figma" });
+figma.showUI(__html__, { width: 400, height: 500, themeColors: true, title: "Webpage to Figma" });
 var working = false;
+var lastImported = null;
 var nextInkRequest = 0;
 var pendingInk = null;
 
@@ -1235,6 +1469,30 @@ function report(type, message, details) {
 }
 
 figma.ui.onmessage = async function (msg) {
+  if (msg && msg.type === 'read-preferences') {
+    try {
+      var preferences = await figma.clientStorage.getAsync('import-preferences');
+      if (preferences) figma.ui.postMessage({type:'preferences', preferences:preferences});
+    } catch (_) {}
+    return;
+  }
+  if (msg && msg.type === 'save-preferences') {
+    try { await figma.clientStorage.setAsync('import-preferences', msg.preferences); } catch (_) {}
+    return;
+  }
+  if (msg && msg.type === 'compare-output') {
+    try {
+      if (!lastImported || lastImported.removed || lastImported.id !== msg.nodeId)
+        throw Error('画板已删除，请重新导入。');
+      var scale = msg.scale;
+      if (!(scale > 0 && scale <= 4) || Math.round(lastImported.width * scale) !== msg.width ||
+          Math.round(lastImported.height * scale) !== msg.height || msg.width * msg.height > 16000000)
+        throw Error('画板与参考截图尺寸不匹配，或超过 1600 万像素的对比范围。');
+      var output = await lastImported.exportAsync({format:'PNG', constraint:{type:'SCALE',value:scale},useAbsoluteBounds:true});
+      figma.ui.postMessage({type:'pixel-output', nodeId:msg.nodeId, png:output});
+    } catch (e) { figma.ui.postMessage({type:'pixel-output', nodeId:msg.nodeId, error:String(e.message || e)}); }
+    return;
+  }
   if (msg && msg.type === 'ink-result') {
     if (pendingInk) pendingInk(msg);
     return;
@@ -1254,7 +1512,29 @@ figma.ui.onmessage = async function (msg) {
       report("progress", message);
     }, msg.fitContent === true, scoreNativeInk);
     var warnings = result.warnings.concat(Array.from(resolver.substitutions));
-    report("done", "已导入「" + result.root.name + "」（" + Math.round(result.root.width) + " × " + Math.round(result.root.height) + "），共 " + result.layers + " 个网页元素。", warnings);
+    var frame = result.root;
+    for (var strip of msg.scrollbars || []) {
+      var scrollbar;
+      try {
+        var image = figma.createImage(strip.bytes);
+        scrollbar = figma.createRectangle();
+        frame.appendChild(scrollbar);
+        scrollbar.name = strip.side === 'right' ? '浏览器纵向滚动条' : '浏览器横向滚动条';
+        scrollbar.resize(strip.width,strip.height);
+        scrollbar.x=strip.x; scrollbar.y=strip.y;
+        scrollbar.fills=[{type:'IMAGE',imageHash:image.hash,scaleMode:'FILL'}];
+        scrollbar.constraints = {horizontal:strip.side === 'right' ? 'MAX' : 'STRETCH',
+          vertical:strip.side === 'bottom' ? 'MAX' : 'STRETCH'};
+      } catch (error) {
+        if (scrollbar && !scrollbar.removed) scrollbar.remove();
+        warnings.push('未能生成浏览器滚动条外观：'+String(error.message || error));
+      }
+    }
+    frame.exportSettings = [{format:'PNG',constraint:{type:'SCALE',value:1},suffix:''}];
+    lastImported = frame;
+    figma.ui.postMessage({type:'done', nodeId:frame.id, width:frame.width, height:frame.height,
+      message:'已导入「' + frame.name + '」 · ' + Math.round(frame.width) + ' × ' +
+        Math.round(frame.height) + ' · ' + result.layers + ' 个网页元素', details:warnings});
   } catch (error) {
     report("error", String(error.message || error));
   } finally {

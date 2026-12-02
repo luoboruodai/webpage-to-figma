@@ -1046,6 +1046,18 @@
     systemFont: systemFont,
     viewport: { width: window.innerWidth, height: window.innerHeight },
     root: root, assets: assets, warnings: warnings };
+  // Classic scrollbars occupy viewport pixels that have no corresponding DOM element.
+  if (document.compatMode === 'CSS1Compat' && getComputedStyle(page).direction === 'ltr' &&
+      !/both-edges/.test(getComputedStyle(page).scrollbarGutter || '')) {
+    var gutterRight = window.innerWidth - page.clientWidth;
+    var gutterBottom = window.innerHeight - page.clientHeight;
+    var viewportGutters = {};
+    if (gutterRight > 0 && gutterRight <= 48 && page.scrollHeight > page.clientHeight)
+      viewportGutters.right = gutterRight;
+    if (gutterBottom > 0 && gutterBottom <= 48 && page.scrollWidth > page.clientWidth)
+      viewportGutters.bottom = gutterBottom;
+    if (viewportGutters.right || viewportGutters.bottom) capture.viewportGutters = viewportGutters;
+  }
   if (snapshotState) capture.viewport.scroll = {x:window.scrollX,y:window.scrollY};
   // The local renderer evaluates this script in a Chrome isolated world.
   // Ordinary bookmarklet execution keeps the download behavior below.

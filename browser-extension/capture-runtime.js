@@ -111,22 +111,28 @@ async function downloadResult() {
 }
 function acceptDownload(change) {
   if (state.phase!=='download' || change.downloadId!==state.result?.downloadId) return;
-  if (change.state==='complete') finish({phase:'done',kind:'',status:'采集包已下载。返回 Figma 插件导入 ZIP。'});
+  if (change.state==='complete') finish({phase:'done',kind:'',status:'采集包已下载。'});
   else if (change.state==='interrupted' || change.error)
     finish({phase:'error',kind:'error',status:'下载未完成。请点击「再次下载采集包」。'});
 }
 async function runCapture(id) {
   try {
     update({phase:'snapshot',status:'正在读取当前页面…'});
-    const captured=await api('snapshot',{tab:state.target,id});
+    const captured=await api('snapshot',{tab:state.target,id,viewport:state.viewport});
     if (state.id!==id) return;
     const {doc,screenshot,before,capturedAt}=captured;
     const reference=new Uint8Array(await (await fetch(screenshot)).arrayBuffer());
     const image=await createImageBitmap(new Blob([reference],{type:'image/png'}));
+    if (state.viewport && (image.width !== state.viewport.width || image.height !== state.viewport.height ||
+        doc.viewport?.width !== state.viewport.width || doc.viewport?.height !== state.viewport.height)) {
+      image.close();
+      throw Error('截图或网页元素尺寸与所选画板不符，请重新采集。');
+    }
     doc.captureState={url:before.url,title:before.title,capturedAt,viewport:before.viewport,
       scroll:before.scroll,document:before.document,devicePixelRatio:before.devicePixelRatio,
       screenshot:{width:image.width,height:image.height,scope:'viewport',file:'reference.png'},
       source:'chrome-action-popup'};
+    if (state.viewport !== undefined) doc.captureState.frameMode = state.viewport === null ? 'content' : 'viewport';
     image.close();
     doc.warnings=Array.isArray(doc.warnings) ? doc.warnings : [];
     update({phase:'images',status:'正在整理页面图片…'});
@@ -162,7 +168,7 @@ async function handle(message) {
     clearResult();
     releaseAfterFinish=false;
     state={id:crypto.randomUUID(),busy:true,phase:'permission',status:'正在准备网页采集…',kind:'',
-      target:{id:tab.id,windowId:tab.windowId,url:tab.url,title:tab.title || ''},result:null};
+      target:{id:tab.id,windowId:tab.windowId,url:tab.url,title:tab.title || ''},viewport:message.viewport,result:null};
     notify();
     return publicState();
   }

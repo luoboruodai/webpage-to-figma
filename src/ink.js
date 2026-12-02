@@ -6,7 +6,7 @@ var inkOffsets = [
 
 function canMeasureInk(node, root, sample) {
   if (!(sample && [sample.left, sample.top, sample.width, sample.height].every(Number.isInteger) &&
-    sample.width > 0 && sample.width <= 384 && sample.height > 0 && sample.height <= 64 &&
+    sample.width > 0 && sample.width <= 640 && sample.height > 0 && sample.height <= 96 &&
     Array.isArray(sample.background) && sample.background.length === 3 &&
     sample.background.every(function (v) { return Number.isInteger(v) && v >= 0 && v <= 255; }) &&
     typeof sample.pixels === 'string' && sample.pixels.length === sample.width * sample.height * 4)) return false;

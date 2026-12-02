@@ -205,6 +205,22 @@ def solid_rgb_png(width, height, color):
     return base64.b64encode(png).decode('ascii')
 
 
+class ToolbarIconTest(unittest.TestCase):
+    def test_toolbar_pngs_have_transparent_corners(self):
+        extension = Path(__file__).resolve().parents[1] / 'browser-extension'
+        icons = json.loads((extension / 'manifest.json').read_text(encoding='utf-8'))['action']['default_icon']
+        for size, filename in icons.items():
+            with self.subTest(filename=filename):
+                png = (extension / filename).read_bytes()
+                width = int(size)
+                self.assertEqual(struct.unpack('!II', png[16:24]), (width, width))
+                data_url = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+                for x in (0, width - 1):
+                    for y in (0, width - 1):
+                        self.assertEqual(png_rgba_pixel(data_url, x, y)[3], 0)
+                self.assertEqual(png_rgba_pixel(data_url, width // 2, width // 2)[3], 255)
+
+
 @unittest.skipUnless(DEFAULT_CHROME.is_file(), 'Google Chrome is not installed')
 class RendererTest(unittest.TestCase):
     @classmethod

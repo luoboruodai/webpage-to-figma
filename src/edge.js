@@ -189,3 +189,176 @@ async function calibrateInnerInkEdges(root, lines, score) {
       else applyFirstLastInk(line.node,best);
     });
 }
+
+var nativeShadowVariants = [
+  [1,1],[.8,1],[.9,1],[1.1,1],[1.2,1],
+  [1,.8],[1,.9],[1,1.1],[1,1.2],
+  [.9,.9],[.9,1.1],[1.1,.9],[1.1,1.1]
+];
+
+function applyNativeShadowVariant(node, wrapped, variant) {
+  var factor=nativeShadowVariants[variant];
+  if (!variant || !factor) return;
+  if (wrapped) {
+    var layers=node.children.slice(0,-1);
+    if (!layers.length || !layers.every(function(layer) {
+      var shape=layer.children[0];
+      return shape && Array.isArray(shape.effects) && shape.effects.length===1 && shape.effects[0].type==='DROP_SHADOW';
+    })) return;
+    for (var layer of layers) {
+      var shape=layer.children[0];
+      layer.opacity=Math.min(1,layer.opacity*factor[1]);
+      shape.effects=[Object.assign({},shape.effects[0],{radius:shape.effects[0].radius*factor[0]})];
+    }
+  } else {
+    node.effects=node.effects.map(function (effect) {
+      return effect.type==='DROP_SHADOW' ? Object.assign({},effect,{radius:effect.radius*factor[0],
+        color:Object.assign({},effect.color,{a:Math.min(1,effect.color.a*factor[1])})}) : effect;
+    });
+  }
+}
+
+async function calibrateNativeShadows(root, shapes, score) {
+  if (!shapes.length) return;
+  await measureInkVariants(root,shapes,nativeShadowVariants.length,score,
+    function(copy,line,variant) { applyNativeShadowVariant(copy,line.wrapped,variant); },
+    function(line,result) {
+      var values=result && result.metrics;
+      if (!Array.isArray(values) || values.length!==nativeShadowVariants.length) return;
+      var base=values[0],best=0;
+      if (!base || !Number.isFinite(base.mismatch) || !Number.isFinite(base.error)) return;
+      for (var i=1;i<values.length;i++) {
+        var value=values[i];
+        if (!value || !Number.isFinite(value.mismatch) || !Number.isFinite(value.error) ||
+            value.mismatch>=base.mismatch || value.error>base.error) continue;
+        if (!best || value.mismatch<values[best].mismatch ||
+            value.mismatch===values[best].mismatch && value.error<values[best].error) best=i;
+      }
+      if (best) applyNativeShadowVariant(line.node,line.wrapped,best);
+    });
+}
+
+var fineInkVariants = [
+  {x:0,y:0},{x:-1/32,y:0},{x:1/32,y:0},{x:0,y:-1/32},{x:0,y:1/32},
+  {x:-3/32,y:0},{x:3/32,y:0},{x:0,y:-3/32},{x:0,y:3/32},
+  {x:-1/32,y:-1/32},{x:1/32,y:-1/32},{x:-1/32,y:1/32},{x:1/32,y:1/32},
+  {alpha:-2/255},{alpha:-1/255},{alpha:1/255},{alpha:2/255},
+  {color:-1/255},{color:1/255},
+  {stroke:1/8,opacity:1/4},{stroke:1/8,opacity:1/2},{stroke:1/8,opacity:1},
+  {stroke:1/4,opacity:1/2},{stroke:1/4,opacity:1},{stroke:1/2,opacity:1/2}
+];
+
+function applyFineInkVariant(node, variant) {
+  var change=fineInkVariants[variant];
+  if (!variant || !change) return;
+  if (change.stroke) {
+    var paint=node.fills[0];
+    node.strokeAlign='CENTER';
+    node.strokeWeight=change.stroke;
+    node.strokes=[Object.assign({},paint,{opacity:(paint.opacity == null ? 1 : paint.opacity)*change.opacity})];
+  } else if (change.alpha) node.opacity=Math.max(0,Math.min(1,node.opacity+change.alpha));
+  else if (change.color) {
+    var fill=node.fills[0],old=fill.color;
+    var color={r:Math.max(0,Math.min(1,old.r+change.color)),g:Math.max(0,Math.min(1,old.g+change.color)),b:Math.max(0,Math.min(1,old.b+change.color))};
+    node.fills=[Object.assign({},fill,{color:color})];
+    node.effects=node.effects.map(function(effect) {
+      if (effect.type!=='DROP_SHADOW' || !effect.color || effect.color.r!==old.r || effect.color.g!==old.g || effect.color.b!==old.b) return effect;
+      return Object.assign({},effect,{color:Object.assign({},effect.color,color)});
+    });
+  } else {node.x+=change.x;node.y+=change.y;}
+}
+
+async function calibrateFineTextInk(root, lines, score) {
+  var pixelWork=0;
+  var eligible=lines.filter(function(line) {
+    var node=line.node;
+    var valid=node && node.type==='TEXT' && node.strokes.length===0 && Array.isArray(node.fills) && node.fills.length===1 &&
+      node.fills[0].type==='SOLID' && node.fills[0].visible!==false && Array.isArray(node.effects) && canMeasureInk(node,root,line.sample);
+    var work=valid ? line.sample.width*line.sample.height*fineInkVariants.length : 0;
+    if (!valid || pixelWork+work>4*1024*1024) return false;
+    pixelWork+=work;return true;
+  }).map(function(line){return {node:line.node,sample:line.sample,scoreContext:{mode:'metrics'}};});
+  await measureInkVariants(root,eligible,fineInkVariants.length,score,
+    function(copy,line,variant){applyFineInkVariant(copy,variant);},
+    function(line,result) {
+      var metrics=result && result.metrics;
+      if (!Array.isArray(metrics) || metrics.length!==fineInkVariants.length) return;
+      var base=metrics[0],best=0;
+      if (!base || !Number.isFinite(base.mismatch) || !Number.isFinite(base.error)) return;
+      for(var i=1;i<metrics.length;i++) {
+        var value=metrics[i];
+        if (!value || !Number.isFinite(value.mismatch) || !Number.isFinite(value.error) ||
+            value.mismatch>=base.mismatch || value.error>base.error) continue;
+        if (!best || value.mismatch<metrics[best].mismatch || value.mismatch===metrics[best].mismatch && value.error<metrics[best].error) best=i;
+      }
+      if(best)applyFineInkVariant(line.node,best);
+    });
+}
+
+var iconOffsets = [
+  [0,0],[-.125,0],[.125,0],[0,-.125],[0,.125],[-.25,0],[.25,0],[0,-.25],[0,.25],
+  [-.5,0],[.5,0],[0,-.5],[0,.5],[-.25,-.25],[-.25,.25],[.25,-.25],[.25,.25]
+];
+var nativeGradientSteps = [0,.125,-.125,.25,-.25,.375,-.375,.5,-.5];
+
+function adjustGradient(node, variant) {
+  if (!variant) return;
+  var step = nativeGradientSteps[variant] / 255;
+  function adjust(value) { return Math.min(1, Math.max(0,value+step)); }
+  node.fills = node.fills.map(function(paint) {
+    if (paint.type !== 'GRADIENT_LINEAR') return paint;
+    return Object.assign({},paint,{gradientStops:paint.gradientStops.map(function(stop) {
+      var c = stop.color;
+      return Object.assign({},stop,{color:{r:adjust(c.r),g:adjust(c.g),b:adjust(c.b),a:c.a}});
+    })});
+  });
+}
+
+function acceptMeasuredPaint(item,result,variants,apply) {
+  var values = result && result.metrics;
+  if (!Array.isArray(values) || values.length !== variants || !values[0]) return;
+  var best = 0, base = values[0];
+  for (var i=1; i<values.length; i++) {
+    var m=values[i];
+    if (m && m.error <= base.error && m.mismatch < base.mismatch &&
+        (m.mismatch < values[best].mismatch || m.mismatch === values[best].mismatch && m.error < values[best].error)) best = i;
+  }
+  if (best) apply(item.node,item,best);
+}
+async function calibratePaint(root, items, score, gradient) {
+  if (!items.length) return;
+  function apply(node, item, index) {
+    if (gradient) adjustGradient(node,index);
+    else { node.x += iconOffsets[index][0]; node.y += iconOffsets[index][1]; }
+  }
+  var variants = gradient ? nativeGradientSteps.length : iconOffsets.length;
+  await measureInkVariants(root,items,variants,score,apply,function(item,result) {
+    acceptMeasuredPaint(item,result,variants,apply);
+  });
+}
+
+var shadowRefinements = [
+  [0,0,0,0],[.5,0,0,0],[-.5,0,0,0],[1,0,0,0],[-1,0,0,0],
+  [0,.25,0,0],[0,-.25,0,0],[0,.5,0,0],[0,-.5,0,0],
+  [0,0,1/255,0],[0,0,-1/255,0],[0,0,0,.25],[0,0,0,-.25]
+];
+function refineShadow(copy,line,index) {
+  if (!index) return;
+  var delta=shadowRefinements[index];
+  function adjust(effect,wrapped) {
+    if (effect.type!=='DROP_SHADOW') return effect;
+    var result=Object.assign({},effect,{
+      radius:Math.max(0,effect.radius+delta[0]),spread:effect.spread+delta[3],
+      offset:{x:effect.offset.x,y:effect.offset.y+delta[1]}
+    });
+    if (!wrapped) result.color=Object.assign({},effect.color,{a:Math.max(0,Math.min(1,effect.color.a+delta[2]))});
+    return result;
+  }
+  if (line.wrapped) {
+    for (var layer of copy.children.slice(0,-1)) {
+      var shape=layer.children[0];
+      shape.effects=shape.effects.map(function(e){return adjust(e,true);});
+      layer.opacity=Math.max(0,Math.min(1,layer.opacity+delta[2]));
+    }
+  } else copy.effects=copy.effects.map(function(e){return adjust(e,false);});
+}

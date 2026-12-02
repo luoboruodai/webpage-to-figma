@@ -36,7 +36,7 @@ def package(target, runtime, output):
     files = {name: ROOT / name for name in (wrapper, 'manifest.json', 'ui.html', 'code.js',
              'src/capture.js', 'renderer/setup.py', 'renderer/install.py', 'renderer/server.py',
              'renderer/install.command', 'renderer/login.command', 'THIRD-PARTY.md',
-             'examples/field-notes/index.html', 'examples/field-notes/theme.css')}
+             'examples/field-notes.webfig.zip', 'examples/field-notes/index.html', 'examples/field-notes/theme.css')}
     files.update({'browser-extension/' + f: ROOT / 'browser-extension' / f for f in EXTENSION})
     files.update({'INSTALL.md': ROOT / 'docs/INSTALL.md', 'INSTALL.zh-CN.md': ROOT / 'docs/INSTALL.zh-CN.md',
                   executable: runtime})
